@@ -22,6 +22,7 @@ public class JumpReset extends Module {
 
     private boolean jumpFlag = false;
     private final Random randomChance = new Random();
+    private long kbReceiveTime = 0L;   // 收到 KB 的時間（nanoTime）
 
     public JumpReset() {
         super("JumpReset", "Jump reset on knockback", Category.COMBAT, 0, false, false);
@@ -35,6 +36,9 @@ public class JumpReset extends Module {
     public void onKnockback(KnockbackEvent event) {
         if (this.isEnabled() && !event.isCancelled()) {
             this.jumpFlag = event.getY() > 0.0;
+            if (this.jumpFlag) {
+                this.kbReceiveTime = System.nanoTime();   // 記錄收到 KB 的時間
+            }
         }
     }
 
@@ -47,8 +51,11 @@ public class JumpReset extends Module {
                 boolean applyThisTime = this.randomChance.nextDouble() <= (double) this.chance.getValue() / 100.0;
                 if (applyThisTime) {
                     mc.thePlayer.movementInput.jump = true;
+                    
                     if (dbg.getValue()) {
-                        ChatUtil.sendFormatted(Myau.clientName + "Jump");
+                        long elapsedNs = System.nanoTime() - this.kbReceiveTime;
+                        double elapsedMs = elapsedNs / 1_000_000.0;
+                        ChatUtil.sendFormatted(Myau.clientName + "Jump §7(" + String.format("%.2f", elapsedMs) + "ms)");
                     }
                 }
             }
