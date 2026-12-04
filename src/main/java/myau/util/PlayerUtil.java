@@ -11,6 +11,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.EnumCreatureAttribute;
 import net.minecraft.entity.SharedMonsterAttributes;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.network.play.server.S12PacketEntityVelocity;
 import net.minecraft.potion.Potion;
@@ -22,6 +23,7 @@ import net.minecraft.util.BlockPos;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.Vec3;
 import net.minecraft.util.MathHelper;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraftforge.common.ForgeHooks;
 
 public class PlayerUtil {
@@ -63,6 +65,51 @@ public class PlayerUtil {
             living.setSwingProgressInt(-1);
             living.setIsSwingInProgress(true);
         }
+    }
+
+    public static boolean damagePredict(boolean bot, boolean team) {
+        if (mc.thePlayer == null || mc.theWorld == null || mc.thePlayer.capabilities.disableDamage || mc.thePlayer.isSpectator()) {
+            return false;
+        }
+        if (mc.thePlayer.hurtTime > 2) {
+            return false;
+        }
+        // 自己的 hitbox（僅用於檢測，expand 0.15）
+        AxisAlignedBB selfBox = mc.thePlayer.getEntityBoundingBox().expand(0.15, 0.15, 0.15);
+        for (Entity entity : mc.theWorld.loadedEntityList) {
+            if (!(entity instanceof EntityPlayer)) {
+                continue;
+            }
+            EntityPlayer other = (EntityPlayer) entity;
+            // 排除自己
+            if (other == mc.thePlayer) {
+                continue;
+            }
+            // 距離 > 3.3 直接跳過
+            if (mc.thePlayer.getDistanceToEntity(other) > 3.3F) {
+                continue;
+            }
+            // 排除 friend / bot / teammate
+            if (TeamUtil.isFriend(other)) {
+                continue;
+            }
+            if (bot && TeamUtil.isBot(other)) {
+                continue;
+            }
+            if (team && TeamUtil.isSameTeam(other)) {
+                continue;
+            }
+            // 檢查 target 的 raycast 是否打到自己（距離 3.1）
+            Vec3 eye = other.getPositionEyes(1.0F);
+            Vec3 look = other.getLook(1.0F);
+            Vec3 end = eye.addVector(look.xCoord * 3.1, look.yCoord * 3.1, look.zCoord * 3.1);
+
+            MovingObjectPosition mop = selfBox.calculateIntercept(eye, end);
+            if (mop != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean canFly(float fallThreshold) {
