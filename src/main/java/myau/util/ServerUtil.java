@@ -5,7 +5,6 @@ import net.minecraft.network.play.server.S02PacketChat;
 import net.minecraft.scoreboard.ScoreObjective;
 import net.minecraft.scoreboard.ScorePlayerTeam;
 import net.minecraft.scoreboard.Scoreboard;
-//import net.minecraft.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.stream.Collectors;
