@@ -40,4 +40,37 @@ public class ServerUtil {
         }
         return false;
     }
+
+    public static boolean isGameStart(net.minecraft.network.Packet<?> packet) {
+        if (!isHypixel() || !(packet instanceof net.minecraft.network.play.server.S02PacketChat)) {
+            return false;
+        }
+        S02PacketChat chatPacket = (S02PacketChat) packet;
+        String stripped = net.minecraft.util.StringUtils.stripControlCodes(
+                chatPacket.getChatComponent().getUnformattedText()
+        ).trim();
+        return stripped.contains("The game starts in 1 second!");
+    }
+
+    public static boolean isBedwarsStart(net.minecraft.network.Packet<?> packet) {
+        if (!isHypixel() || !(packet instanceof net.minecraft.network.play.server.S02PacketChat)) {
+            return false;
+        }
+        S02PacketChat chatPacket = (S02PacketChat) packet;
+        String stripped = net.minecraft.util.StringUtils.stripControlCodes(
+                chatPacket.getChatComponent().getUnformattedText()
+        ).trim();
+        return stripped.contains("Protect your bed and destroy the enemy beds.");
+    }
+
+    public static boolean isGameEnd(net.minecraft.network.Packet<?> packet) {
+        if (!isHypixel() || !(packet instanceof net.minecraft.network.play.server.S02PacketChat)) {
+            return false;
+        }
+        S02PacketChat chatPacket = (S02PacketChat) packet;
+        String stripped = net.minecraft.util.StringUtils.stripControlCodes(
+                chatPacket.getChatComponent().getUnformattedText()
+        ).trim();
+        return stripped.contains("This game has been recorded. Click here to watch the Replay!");
+    }
 }
