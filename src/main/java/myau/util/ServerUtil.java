@@ -1,10 +1,13 @@
 package myau.util;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.Packet;
 import net.minecraft.network.play.server.S02PacketChat;
+import net.minecraft.network.play.server.S45PacketTitle;
 import net.minecraft.scoreboard.ScoreObjective;
 import net.minecraft.scoreboard.ScorePlayerTeam;
 import net.minecraft.scoreboard.Scoreboard;
+import net.minecraft.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.stream.Collectors;
@@ -62,5 +65,19 @@ public class ServerUtil {
                 chatPacket.getChatComponent().getUnformattedText()
         ).trim();
         return stripped.contains("Eliminate your opponents!");
+    }
+
+    public static boolean isGameWin(net.minecraft.network.Packet<?> packet) {
+        if (!isHypixel() || !(packet instanceof net.minecraft.network.play.server.S45PacketTitle)) {
+            return false;
+        }
+        S45PacketTitle titlePacket = (S45PacketTitle) packet;
+        if (titlePacket.getType() != S45PacketTitle.Type.TITLE || titlePacket.getMessage() == null) {
+            return false;
+        }
+        String stripped = net.minecraft.util.StringUtils.stripControlCodes(
+                titlePacket.getMessage().getUnformattedText()
+        ).trim();
+        return stripped.equalsIgnoreCase("VICTORY!");
     }
 }
