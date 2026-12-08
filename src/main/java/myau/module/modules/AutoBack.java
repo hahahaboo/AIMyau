@@ -62,7 +62,7 @@ public class AutoBack extends Module {
             }
         }
         if (walking) {
-          KeyBindUtil.setKeyBindState(mc.gameSettings.keyBindBack.getKeyCode(), ture);
+          KeyBindUtil.setKeyBindState(mc.gameSettings.keyBindBack.getKeyCode(), true);
         }
     }
 
