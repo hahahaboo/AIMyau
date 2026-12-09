@@ -7,6 +7,7 @@ import myau.events.PacketEvent;
 import myau.events.TickEvent;
 import myau.module.Category;
 import myau.module.Module;
+import myau.util.ChatUtil;
 import myau.util.KeyBindUtil;
 import myau.util.ServerUtil;
 import net.minecraft.client.Minecraft;
@@ -41,6 +42,11 @@ public class AutoBack extends Module {
     @EventTarget
     public void onPacket(PacketEvent e) {
         if (!isEnabled() || e.getType() != EventType.RECEIVE) return;
+        if (e.getPacket() instanceof net.minecraft.network.play.server.S02PacketChat) {
+            S02PacketChat chatPacket = (S02PacketChat) e.getPacket();
+            String stripped = chatPacket.getChatComponent().getUnformattedText().trim();
+            ChatUtil.sendFormatted(String.format(stripped));
+        }
         if (ServerUtil.isBedwarsStart(e.getPacket())) {
             iron = count(Items.iron_ingot);
             gold = count(Items.gold_ingot);
