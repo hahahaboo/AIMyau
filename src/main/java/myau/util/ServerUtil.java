@@ -50,7 +50,7 @@ public class ServerUtil {
             return false;
         }
         S02PacketChat chatPacket = (S02PacketChat) packet;
-        String stripped = net.minecraft.util.StringUtils.stripControlCodes(
+        String stripped = StringUtils.stripColor(
                 chatPacket.getChatComponent().getUnformattedText()
         ).trim();
         return stripped.contains("Protect your bed and destroy the enemy beds.");
@@ -61,7 +61,7 @@ public class ServerUtil {
             return false;
         }
         S02PacketChat chatPacket = (S02PacketChat) packet;
-        String stripped = net.minecraft.util.StringUtils.stripControlCodes(
+        String stripped = StringUtils.stripColor(
                 chatPacket.getChatComponent().getUnformattedText()
         ).trim();
         return stripped.contains("Eliminate your opponents!");
@@ -75,7 +75,7 @@ public class ServerUtil {
         if (titlePacket.getType() != S45PacketTitle.Type.TITLE || titlePacket.getMessage() == null) {
             return false;
         }
-        String stripped = net.minecraft.util.StringUtils.stripControlCodes(
+        String stripped = StringUtils.stripControlCodes(
                 titlePacket.getMessage().getUnformattedText()
         ).trim();
         return stripped.equalsIgnoreCase("VICTORY!");
