@@ -15,6 +15,20 @@ import java.util.stream.Collectors;
 public class ServerUtil {
     private static final Minecraft mc = Minecraft.getMinecraft();
 
+    private static String stripColor(final String s) {
+        if (s.isEmpty()) {
+            return s;
+        }
+        final char[] array = StringUtils.stripControlCodes(s).toCharArray();
+        final StringBuilder sb = new StringBuilder();
+        for (final char c : array) {
+            if (c < '\u007f' && c > '\u0014') {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
     public static ArrayList<String> getScoreboardLines() {
         if (ServerUtil.mc.theWorld == null) {
             return new ArrayList<>();
@@ -50,9 +64,7 @@ public class ServerUtil {
             return false;
         }
         S02PacketChat chatPacket = (S02PacketChat) packet;
-        String stripped = StringUtils.stripColor(
-                chatPacket.getChatComponent().getUnformattedText()
-        ).trim();
+        String stripped = stripColor(chatPacket.getChatComponent().getUnformattedText()).trim();
         return stripped.contains("Protect your bed and destroy the enemy beds.");
     }
 
@@ -61,9 +73,7 @@ public class ServerUtil {
             return false;
         }
         S02PacketChat chatPacket = (S02PacketChat) packet;
-        String stripped = StringUtils.stripColor(
-                chatPacket.getChatComponent().getUnformattedText()
-        ).trim();
+        String stripped = stripColor(chatPacket.getChatComponent().getUnformattedText()).trim();
         return stripped.contains("Eliminate your opponents!");
     }
 
@@ -75,9 +85,7 @@ public class ServerUtil {
         if (titlePacket.getType() != S45PacketTitle.Type.TITLE || titlePacket.getMessage() == null) {
             return false;
         }
-        String stripped = StringUtils.stripControlCodes(
-                titlePacket.getMessage().getUnformattedText()
-        ).trim();
+        String stripped = stripColor(titlePacket.getMessage().getUnformattedText()).trim();
         return stripped.equalsIgnoreCase("VICTORY!");
     }
 }
