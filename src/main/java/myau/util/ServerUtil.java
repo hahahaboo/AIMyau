@@ -64,7 +64,7 @@ public class ServerUtil {
             return false;
         }
         S02PacketChat chatPacket = (S02PacketChat) packet;
-        String stripped = stripColor(chatPacket.getChatComponent().getUnformattedText()).trim();
+        String stripped = chatPacket.getChatComponent().getUnformattedText().trim();
         return stripped.contains("Protect your bed and destroy the enemy beds.");
     }
 
@@ -73,7 +73,7 @@ public class ServerUtil {
             return false;
         }
         S02PacketChat chatPacket = (S02PacketChat) packet;
-        String stripped = stripColor(chatPacket.getChatComponent().getUnformattedText()).trim();
+        String stripped = chatPacket.getChatComponent().getUnformattedText().trim();
         return stripped.contains("Eliminate your opponents!");
     }
 
