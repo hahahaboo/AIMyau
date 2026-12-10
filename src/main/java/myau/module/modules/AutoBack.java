@@ -46,7 +46,8 @@ public class AutoBack extends Module {
         if (e.getPacket() instanceof net.minecraft.network.play.server.S02PacketChat) {
             S02PacketChat chatPacket = (S02PacketChat) e.getPacket();
             String stripped = chatPacket.getChatComponent().getUnformattedText().trim();
-            ChatUtil.sendFormatted(String.format(stripped));
+            boolean check = stripped.contains("Protect your bed and destroy the enemy beds.");
+            ChatUtil.sendFormatted(String.format("%s, %s", stripped, check));
         }
         if (ServerUtil.isBedwarsStart(e.getPacket())) {
             iron = count(Items.iron_ingot);
