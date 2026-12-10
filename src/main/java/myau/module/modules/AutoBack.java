@@ -20,7 +20,6 @@ public class AutoBack extends Module {
 
     private static final Minecraft mc = Minecraft.getMinecraft();
     private boolean walking;
-    private int iron, gold;
 
     public AutoBack() {
         super("AutoBack", "auto backward when bedwars start", Category.MISC, 0, false, false);
@@ -29,15 +28,6 @@ public class AutoBack extends Module {
     @Override
     public void onDisabled() {
         walking = false;
-    }
-
-    private int count(Item item) {
-        int c = 0;
-        for (int i = 0; i < 36; i++) {
-            ItemStack s = mc.thePlayer.inventory.getStackInSlot(i);
-            if (s != null && s.getItem() == item) c += s.stackSize;
-        }
-        return c;
     }
 
     @EventTarget
@@ -50,8 +40,6 @@ public class AutoBack extends Module {
             ChatUtil.sendFormatted(String.format("%s, %s", stripped, check));
         }
         if (ServerUtil.isBedwarsStart(e.getPacket())) {
-            iron = count(Items.iron_ingot);
-            gold = count(Items.gold_ingot);
             walking = true;
         }
     }
@@ -63,9 +51,7 @@ public class AutoBack extends Module {
         if (walking) {
             if (KeyBindUtil.isKeyDown(mc.gameSettings.keyBindForward.getKeyCode())
                     || KeyBindUtil.isKeyDown(mc.gameSettings.keyBindLeft.getKeyCode())
-                    || KeyBindUtil.isKeyDown(mc.gameSettings.keyBindRight.getKeyCode())
-                    || count(Items.iron_ingot) > iron
-                    || count(Items.gold_ingot) > gold) {
+                    || KeyBindUtil.isKeyDown(mc.gameSettings.keyBindRight.getKeyCode())) {
                 walking = false;
             }
         }
