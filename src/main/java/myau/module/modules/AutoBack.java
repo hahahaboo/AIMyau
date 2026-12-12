@@ -50,6 +50,7 @@ public class AutoBack extends Module {
                 iron = count(Items.iron_ingot);
                 gold = count(Items.gold_ingot);
                 walking = true;
+                check = false;
             }
         }
     }
