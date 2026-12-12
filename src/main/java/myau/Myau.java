@@ -74,6 +74,7 @@ public class Myau {
         moduleManager.modules.put(AutoBack.class, new AutoBack());
         moduleManager.modules.put(AutoBlockIn.class, new AutoBlockIn());
         moduleManager.modules.put(AutoClicker.class, new AutoClicker());
+        moduleManager.modules.put(AutoProjectile.class, new AutoProjectile());
         moduleManager.modules.put(AutoTool.class, new AutoTool());
         moduleManager.modules.put(AutoWeapon.class, new AutoWeapon());
         moduleManager.modules.put(BackTrack.class, new BackTrack());
