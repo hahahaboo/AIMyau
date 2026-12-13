@@ -5,13 +5,17 @@ import myau.event.EventTarget;
 import myau.event.types.EventType;
 import myau.event.types.Priority;
 import myau.events.LoadWorldEvent;
+import myau.events.MoveInputEvent;
 import myau.events.PacketEvent;
 import myau.events.UpdateEvent;
+import myau.management.RotationState;
 import myau.module.Category;
 import myau.module.Module;
 import myau.property.properties.BooleanProperty;
 import myau.property.properties.FloatProperty;
 import myau.property.properties.ModeProperty;
+import myau.util.ItemUtil;
+import myau.util.MoveUtil;
 import myau.util.PacketUtil;
 import myau.util.TeamUtil;
 import net.minecraft.entity.Entity;
@@ -51,9 +55,11 @@ public class AutoProjectile extends Module {
     private static final float ROTATION_THRESHOLD = 1.5f;
 
     public final FloatProperty targetRange = new FloatProperty("target-range", 10.0F, 4.0F, 15.0F);
-    public final ModeProperty swapMode = new ModeProperty("swap-mode", 1, new String[]{"CLIENT", "SERVER"});
+    public final ModeProperty swapMode = new ModeProperty("swap-mode", 0, new String[]{"CLIENT", "SERVER"});
     public final BooleanProperty lineOfSight = new BooleanProperty("line-of-sight", true);
+    public final BooleanProperty moveFix = new BooleanProperty("move-fix", true);
     public final BooleanProperty onlyWhenAura = new BooleanProperty("only-when-aura", true);
+    public final BooleanProperty onlyWeapon = new BooleanProperty("only-weapon", false);
     public final BooleanProperty botCheck = new BooleanProperty("bot-check", true);
     public final BooleanProperty teams = new BooleanProperty("teams", true);
 
@@ -218,6 +224,10 @@ public class AutoProjectile extends Module {
             return;
         }
         if (Myau.playerStateManager.digging || Myau.playerStateManager.placing) {
+            return;
+        }
+        // only-weapon: require currently holding a sword/weapon before swapping to projectile
+        if (onlyWeapon.getValue() && !ItemUtil.hasRawUnbreakingEnchant()) {
             return;
         }
 
@@ -477,7 +487,29 @@ public class AutoProjectile extends Module {
         if (heldRots == null || event == null) return;
         // priority 2 so it can override KillAura silent rotations while throwing
         event.setRotation(heldRots[0], heldRots[1], 2);
-        event.setPervRotation(heldRots[0], 2);
+        // silent move-fix: keep movement aligned to server yaw (same idea as KillAura SILENT)
+        if (moveFix.getValue()) {
+            event.setPervRotation(heldRots[0], 2);
+        }
+    }
+
+    @EventTarget
+    public void onMove(MoveInputEvent event) {
+        if (!this.isEnabled() || !moveFix.getValue()) {
+            return;
+        }
+        if (state != State.AIMING && state != State.THROWING) {
+            return;
+        }
+        if (heldRots == null || !MoveUtil.isForwardPressed()) {
+            return;
+        }
+        // Match KillAura SILENT: correct strafe while silent rotating
+        if (RotationState.isActived()) {
+            MoveUtil.fixStrafe(RotationState.getSmoothedYaw());
+        } else {
+            MoveUtil.fixStrafe(heldRots[0]);
+        }
     }
 
     private boolean needsRotation(float[] rots) {
