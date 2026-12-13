@@ -78,10 +78,6 @@ public class AutoProjectile extends Module {
         super("AutoProjectile", "Automatically throws projectiles and fishing rod with predictive aim", Category.COMBAT, 0, false, false);
     }
 
-    private boolean suppressing() {
-        return state != State.IDLE || cooldown > 0;
-    }
-
     @EventTarget
     public void onPacket(PacketEvent event) {
         if (!this.isEnabled() || event.getType() != EventType.SEND || sendingOwn) {
@@ -100,17 +96,24 @@ public class AutoProjectile extends Module {
             return;
         }
 
+        // Only touch sword block / unblock packets while WE are mid throw.
+        // Never cancel normal right-click (food, bow, rod, blocks, etc.).
+        boolean busy = state == State.AIMING || state == State.THROWING;
+
         if (packet instanceof C07PacketPlayerDigging) {
             C07PacketPlayerDigging dig = (C07PacketPlayerDigging) packet;
             if (dig.getStatus() != C07PacketPlayerDigging.Action.RELEASE_USE_ITEM) {
                 return;
             }
-            if (suppressing() || !serverBlocking) {
+            if (busy) {
+                // avoid double-unblock / fighting KillAura auto-block during our throw
                 event.setCancelled(true);
                 return;
             }
-            serverBlocking = false;
-            blockThisTick = true;
+            if (serverBlocking) {
+                serverBlocking = false;
+                blockThisTick = true;
+            }
             return;
         }
 
@@ -119,7 +122,7 @@ public class AutoProjectile extends Module {
             if (stack == null || !(stack.getItem() instanceof ItemSword)) {
                 return;
             }
-            if (suppressing()) {
+            if (busy) {
                 event.setCancelled(true);
                 return;
             }
