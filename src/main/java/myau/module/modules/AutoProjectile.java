@@ -57,6 +57,7 @@ public class AutoProjectile extends Module {
 
     public final FloatProperty targetRange = new FloatProperty("target-range", 10.0F, 4.0F, 15.0F);
     public final ModeProperty swapMode = new ModeProperty("swap-mode", 0, new String[]{"CLIENT", "SERVER"});
+    public final BooleanProperty rotation = new BooleanProperty("rotation", true);
     public final BooleanProperty lineOfSight = new BooleanProperty("line-of-sight", true);
     public final BooleanProperty moveFix = new BooleanProperty("move-fix", true);
     public final BooleanProperty onlyWhenAura = new BooleanProperty("only-when-aura", false);
@@ -350,12 +351,44 @@ public class AutoProjectile extends Module {
         float[] rots = solveRotations(entity, item);
         if (rots == null) return;
 
+        boolean offAngle = needsRotation(rots);
+
+        // rotation off: never turn head; only throw when already within ROTATION_THRESHOLD
+        if (!rotation.getValue()) {
+            if (offAngle) {
+                return;
+            }
+            lastThrowTime = System.currentTimeMillis();
+            target = entity;
+            pendingSlot = slot;
+            previousSlot = mc.thePlayer.inventory.currentItem;
+            heldRots = null;
+
+            boolean unblock = serverBlocking;
+            if (unblock) {
+                sendingOwn = true;
+                PacketUtil.sendPacket(new C07PacketPlayerDigging(
+                        C07PacketPlayerDigging.Action.RELEASE_USE_ITEM,
+                        BlockPos.ORIGIN,
+                        EnumFacing.DOWN
+                ));
+                sendingOwn = false;
+                serverBlocking = false;
+                mc.thePlayer.stopUsingItem();
+                state = State.AIMING;
+                return;
+            }
+            performThrow(slot);
+            return;
+        }
+
+        // rotation on: same as before — aim then throw
         lastThrowTime = System.currentTimeMillis();
         target = entity;
         pendingSlot = slot;
         previousSlot = mc.thePlayer.inventory.currentItem;
 
-        boolean rotate = needsRotation(rots);
+        boolean rotate = offAngle;
         heldRots = rotate ? rots : null;
         if (rotate) {
             applyHeldRotation(event);
