@@ -60,7 +60,8 @@ public class AutoProjectile extends Module {
     public final BooleanProperty lineOfSight = new BooleanProperty("line-of-sight", true);
     public final BooleanProperty moveFix = new BooleanProperty("move-fix", true);
     public final BooleanProperty onlyWhenAura = new BooleanProperty("only-when-aura", false);
-    public final BooleanProperty onlyMidClick = new BooleanProperty("only-mid-click", true);
+    public final BooleanProperty onlyClick = new BooleanProperty("only-click", true);
+    public final ModeProperty clickMode = new ModeProperty("click-mode", 0, new String[]{"LEFT", "RIGHT", "MIDDLE"}, this.onlyClick::getValue);
     public final BooleanProperty onlyWeapon = new BooleanProperty("only-weapon", false);
     public final BooleanProperty botCheck = new BooleanProperty("bot-check", true);
     public final BooleanProperty teams = new BooleanProperty("teams", true);
@@ -233,7 +234,7 @@ public class AutoProjectile extends Module {
             return;
         }
         // only-mid-click: only work while middle mouse button is held
-        if (onlyMidClick.getValue() && !Mouse.isButtonDown(2)) {
+        if (onlyClick.getValue() && !Mouse.isButtonDown(clickMode.getValue())) {
             return;
         }
 
