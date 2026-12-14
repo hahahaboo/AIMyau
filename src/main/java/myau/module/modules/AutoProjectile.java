@@ -36,6 +36,7 @@ import net.minecraft.util.BlockPos;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
+import org.lwjgl.input.Mouse;
 
 /**
  * Adapted from Yuri AutoProjectileModule for AIMyau (Forge 1.8.9).
@@ -58,7 +59,8 @@ public class AutoProjectile extends Module {
     public final ModeProperty swapMode = new ModeProperty("swap-mode", 0, new String[]{"CLIENT", "SERVER"});
     public final BooleanProperty lineOfSight = new BooleanProperty("line-of-sight", true);
     public final BooleanProperty moveFix = new BooleanProperty("move-fix", true);
-    public final BooleanProperty onlyWhenAura = new BooleanProperty("only-when-aura", true);
+    public final BooleanProperty onlyWhenAura = new BooleanProperty("only-when-aura", false);
+    public final BooleanProperty onlyMidClick = new BooleanProperty("only-mid-click", true);
     public final BooleanProperty onlyWeapon = new BooleanProperty("only-weapon", false);
     public final BooleanProperty botCheck = new BooleanProperty("bot-check", true);
     public final BooleanProperty teams = new BooleanProperty("teams", true);
@@ -228,6 +230,10 @@ public class AutoProjectile extends Module {
         }
         // only-weapon: require currently holding a sword/weapon before swapping to projectile
         if (onlyWeapon.getValue() && !ItemUtil.hasRawUnbreakingEnchant()) {
+            return;
+        }
+        // only-mid-click: only work while middle mouse button is held
+        if (onlyMidClick.getValue() && !Mouse.isButtonDown(2)) {
             return;
         }
 
