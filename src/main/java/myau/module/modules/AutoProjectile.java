@@ -172,12 +172,22 @@ public class AutoProjectile extends Module {
                 abort();
                 return;
             }
+            // too close: cancel throw and swap back immediately
+            if (mc.thePlayer.getDistanceToEntity(target) <= 3.0f) {
+                abort();
+                return;
+            }
             applyHeldRotation(event);
             performThrow(pendingSlot);
             return;
         }
 
         if (state == State.THROWING) {
+            // too close: cancel remaining throw window and swap back immediately
+            if (target != null && mc.thePlayer.getDistanceToEntity(target) <= 3.0f) {
+                finishThrow();
+                return;
+            }
             applyHeldRotation(event);
             throwTicks++;
             swapBackTicks--;
