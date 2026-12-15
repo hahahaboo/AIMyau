@@ -348,14 +348,10 @@ public class AutoProjectile extends Module {
         if (stack == null) return;
 
         Item item = stack.getItem();
-        float[] rots = solveRotations(entity, item);
-        if (rots == null) return;
 
-        boolean offAngle = needsRotation(rots);
-
-        // rotation off: never turn head; only throw when already within ROTATION_THRESHOLD
+        // rotation off: never turn head; throw only if current aim is predicted to hit target
         if (!rotation.getValue()) {
-            if (offAngle) {
+            if (!canHitWithCurrentAim(entity, item)) {
                 return;
             }
             lastThrowTime = System.currentTimeMillis();
@@ -382,13 +378,16 @@ public class AutoProjectile extends Module {
             return;
         }
 
-        // rotation on: same as before — aim then throw
+        // rotation on: solve aim angles, rotate if needed, then throw
+        float[] rots = solveRotations(entity, item);
+        if (rots == null) return;
+
         lastThrowTime = System.currentTimeMillis();
         target = entity;
         pendingSlot = slot;
         previousSlot = mc.thePlayer.inventory.currentItem;
 
-        boolean rotate = offAngle;
+        boolean rotate = needsRotation(rots);
         heldRots = rotate ? rots : null;
         if (rotate) {
             applyHeldRotation(event);
@@ -556,6 +555,107 @@ public class AutoProjectile extends Module {
         float yawDiff = Math.abs(MathHelper.wrapAngleTo180_float(rots[0] - mc.thePlayer.rotationYaw));
         float pitchDiff = Math.abs(rots[1] - mc.thePlayer.rotationPitch);
         return yawDiff > ROTATION_THRESHOLD || pitchDiff > ROTATION_THRESHOLD;
+    }
+
+    /**
+     * Simulate projectile from the player's current yaw/pitch.
+     * Returns true if the path is predicted to intersect the target (with movement prediction).
+     * Used when rotation is disabled — no ROTATION_THRESHOLD check.
+     */
+    private boolean canHitWithCurrentAim(EntityLivingBase entity, Item item) {
+        boolean rod = item instanceof ItemFishingRod;
+        double gravity = rod ? HOOK_GRAVITY : THROWN_GRAVITY;
+        double drag = rod ? HOOK_DRAG : THROWN_DRAG;
+
+        double eyeX = mc.thePlayer.posX;
+        double eyeY = mc.thePlayer.posY + (double) mc.thePlayer.getEyeHeight() - 0.1;
+        double eyeZ = mc.thePlayer.posZ;
+
+        if (lineOfSight.getValue()) {
+            Vec3 from = new Vec3(eyeX, eyeY + 0.1, eyeZ);
+            Vec3 to = new Vec3(entity.posX, entity.posY + (double) entity.height * 0.7, entity.posZ);
+            if (mc.theWorld.rayTraceBlocks(from, to) != null) {
+                return false;
+            }
+        }
+
+        float yaw = mc.thePlayer.rotationYaw;
+        float pitch = mc.thePlayer.rotationPitch;
+        double yawRad = Math.toRadians(yaw);
+        double pitchRad = Math.toRadians(pitch);
+
+        // Same direction basis as vanilla thrown entities
+        double mx = -Math.sin(yawRad) * Math.cos(pitchRad) * LAUNCH_SPEED;
+        double my = -Math.sin(pitchRad) * LAUNCH_SPEED;
+        double mz = Math.cos(yawRad) * Math.cos(pitchRad) * LAUNCH_SPEED;
+
+        double x = eyeX;
+        double y = eyeY;
+        double z = eyeZ;
+
+        double tVelX = entity.posX - entity.lastTickPosX;
+        double tVelY = entity.posY - entity.lastTickPosY;
+        double tVelZ = entity.posZ - entity.lastTickPosZ;
+
+        final double expand = 0.35;
+        double halfW = entity.width * 0.5 + expand;
+
+        for (int t = 1; t <= MAX_FLIGHT_TICKS; t++) {
+            double nx = x + mx;
+            double ny = y + my;
+            double nz = z + mz;
+
+            double tx = entity.posX + tVelX * t;
+            double ty = entity.posY + tVelY * t;
+            double tz = entity.posZ + tVelZ * t;
+
+            double minX = tx - halfW;
+            double maxX = tx + halfW;
+            double minY = ty - expand;
+            double maxY = ty + entity.height + expand;
+            double minZ = tz - halfW;
+            double maxZ = tz + halfW;
+
+            if (segmentHitsBox(x, y, z, nx, ny, nz, minX, minY, minZ, maxX, maxY, maxZ)) {
+                return true;
+            }
+
+            // stop early if projectile hits a block
+            if (mc.theWorld.rayTraceBlocks(new Vec3(x, y, z), new Vec3(nx, ny, nz)) != null) {
+                return false;
+            }
+
+            x = nx;
+            y = ny;
+            z = nz;
+            mx *= drag;
+            my *= drag;
+            mz *= drag;
+            my -= gravity;
+
+            if (Math.sqrt(mx * mx + mz * mz) < 0.02) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    private boolean segmentHitsBox(
+            double x0, double y0, double z0,
+            double x1, double y1, double z1,
+            double minX, double minY, double minZ,
+            double maxX, double maxY, double maxZ
+    ) {
+        for (int i = 0; i <= 5; i++) {
+            double f = i / 5.0;
+            double x = x0 + (x1 - x0) * f;
+            double y = y0 + (y1 - y0) * f;
+            double z = z0 + (z1 - z0) * f;
+            if (x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private float[] solveRotations(EntityLivingBase entity, Item item) {
