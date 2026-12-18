@@ -2,11 +2,14 @@ package myau.module.modules;
 
 import myau.event.EventTarget;
 import myau.event.types.EventType;
+import myau.events.MoveInputEvent;
 import myau.events.UpdateEvent;
+import myau.management.RotationState;
 import myau.module.Category;
 import myau.module.Module;
 import myau.property.properties.BooleanProperty;
 import myau.property.properties.FloatProperty;
+import myau.util.MoveUtil;
 import myau.util.RotationUtil;
 import myau.util.TeamUtil;
 import net.minecraft.entity.EntityLivingBase;
@@ -19,21 +22,27 @@ import net.minecraft.util.Vec3;
 
 /**
  * Adapted from Yuri BowAimbotModule for AIMyau (Forge 1.8.9).
- * Aims your bow at the nearest (by FOV) valid enemy while drawing.
- * Reselects target every time you start drawing the bow.
+ * Aims bow at FOV-nearest valid enemy while drawing.
+ * Reselects target every tick by current FOV.
+ * Supports silent rotation + move-fix.
  */
 public class BowAimbot extends Module {
 
     private static final int MAX_TICKS = 120;
     private static final double UNREACHED = -1.0E9;
+    private static final int ROTATION_PRIORITY = 2;
 
     public final FloatProperty range = new FloatProperty("range", 40.0F, 5.0F, 100.0F);
     public final BooleanProperty throughWalls = new BooleanProperty("through-walls", true);
     public final BooleanProperty predict = new BooleanProperty("predict", true);
+    public final BooleanProperty silent = new BooleanProperty("silent", true);
+    public final BooleanProperty moveFix = new BooleanProperty("move-fix", true);
     public final BooleanProperty botCheck = new BooleanProperty("bot-check", true);
     public final BooleanProperty teams = new BooleanProperty("teams", true);
 
     private EntityPlayer target;
+    private float[] heldRots;
+    private boolean aiming;
 
     public BowAimbot() {
         super("BowAimbot", "Aims your bow at the nearest enemy while drawing", Category.COMBAT, 0, false, false);
@@ -42,11 +51,15 @@ public class BowAimbot extends Module {
     @Override
     public void onEnabled() {
         target = null;
+        heldRots = null;
+        aiming = false;
     }
 
     @Override
     public void onDisabled() {
         target = null;
+        heldRots = null;
+        aiming = false;
     }
 
     @EventTarget
@@ -55,37 +68,69 @@ public class BowAimbot extends Module {
             return;
         }
         if (mc.thePlayer == null || mc.theWorld == null) {
-            target = null;
+            clearAim();
             return;
-        }
-
-        if (target != null && !isValid(target)) {
-            target = null;
         }
 
         double speed = arrowSpeed();
         if (speed <= 0.0) {
-            // 沒在拉弓 → 清掉 target，下次再拉弓時會重新選
-            target = null;
+            clearAim();
             return;
         }
 
+        // 每 tick 依當前 FOV 重選
+        target = acquire(speed);
         if (target == null) {
-            target = acquire(speed);
-        }
-
-        if (target == null) {
+            clearAim();
             return;
         }
 
         double[] angles = solve(target, speed);
         if (angles == null) {
+            clearAim();
             return;
         }
 
         float yaw = (float) angles[0];
         float pitch = MathHelper.clamp_float((float) angles[1], -90.0f, 90.0f);
-        event.setRotation(yaw, pitch, 2);
+        heldRots = new float[]{yaw, pitch};
+        aiming = true;
+
+        // 伺服器旋轉（packet）
+        event.setRotation(yaw, pitch, ROTATION_PRIORITY);
+
+        // silent + move-fix：用 setPervRotation 讓移動對齊 server yaw
+        if (this.silent.getValue() && this.moveFix.getValue()) {
+            event.setPervRotation(yaw, ROTATION_PRIORITY);
+        }
+
+        // 非 silent：同時轉客戶端視角
+        if (!this.silent.getValue()) {
+            mc.thePlayer.rotationYaw = yaw;
+            mc.thePlayer.rotationPitch = pitch;
+        }
+    }
+
+    @EventTarget
+    public void onMove(MoveInputEvent event) {
+        if (!this.isEnabled() || !this.moveFix.getValue() || !this.aiming) {
+            return;
+        }
+        if (heldRots == null || !MoveUtil.isForwardPressed()) {
+            return;
+        }
+        // 對齊 KillAura SILENT / AutoProjectile：silent 旋轉時修正 strafe
+        if (RotationState.isActived()) {
+            MoveUtil.fixStrafe(RotationState.getSmoothedYaw());
+        } else {
+            MoveUtil.fixStrafe(heldRots[0]);
+        }
+    }
+
+    private void clearAim() {
+        target = null;
+        heldRots = null;
+        aiming = false;
     }
 
     private boolean isValid(EntityPlayer player) {
@@ -115,13 +160,10 @@ public class BowAimbot extends Module {
             if (!isValid(player)) {
                 continue;
             }
-
-            // 算不出彈道解就跳過
             if (solve(player, speed) == null) {
                 continue;
             }
 
-            // FOV 越小越優先（與準心角度最近）
             float fov = RotationUtil.angleToEntity(player);
             if (fov >= bestFov) {
                 continue;
