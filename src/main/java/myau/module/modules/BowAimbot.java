@@ -35,7 +35,6 @@ public class BowAimbot extends Module {
     public final FloatProperty range = new FloatProperty("range", 40.0F, 5.0F, 100.0F);
     public final BooleanProperty throughWalls = new BooleanProperty("through-walls", true);
     public final BooleanProperty predict = new BooleanProperty("predict", true);
-    public final BooleanProperty silent = new BooleanProperty("silent", true);
     public final BooleanProperty moveFix = new BooleanProperty("move-fix", true);
     public final BooleanProperty botCheck = new BooleanProperty("bot-check", true);
     public final BooleanProperty teams = new BooleanProperty("teams", true);
@@ -100,14 +99,8 @@ public class BowAimbot extends Module {
         event.setRotation(yaw, pitch, ROTATION_PRIORITY);
 
         // silent + move-fix：用 setPervRotation 讓移動對齊 server yaw
-        if (this.silent.getValue() && this.moveFix.getValue()) {
+        if (this.moveFix.getValue()) {
             event.setPervRotation(yaw, ROTATION_PRIORITY);
-        }
-
-        // 非 silent：同時轉客戶端視角
-        if (!this.silent.getValue()) {
-            mc.thePlayer.rotationYaw = yaw;
-            mc.thePlayer.rotationPitch = pitch;
         }
     }
 
