@@ -7,6 +7,7 @@ import myau.module.Category;
 import myau.module.Module;
 import myau.property.properties.BooleanProperty;
 import myau.property.properties.FloatProperty;
+import myau.util.RotationUtil;
 import myau.util.TeamUtil;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
@@ -18,7 +19,8 @@ import net.minecraft.util.Vec3;
 
 /**
  * Adapted from Yuri BowAimbotModule for AIMyau (Forge 1.8.9).
- * Aims your bow at the nearest valid enemy while drawing, with optional prediction and through-walls.
+ * Aims your bow at the nearest (by FOV) valid enemy while drawing.
+ * Reselects target every time you start drawing the bow.
  */
 public class BowAimbot extends Module {
 
@@ -63,6 +65,8 @@ public class BowAimbot extends Module {
 
         double speed = arrowSpeed();
         if (speed <= 0.0) {
+            // 沒在拉弓 → 清掉 target，下次再拉弓時會重新選
+            target = null;
             return;
         }
 
@@ -81,7 +85,6 @@ public class BowAimbot extends Module {
 
         float yaw = (float) angles[0];
         float pitch = MathHelper.clamp_float((float) angles[1], -90.0f, 90.0f);
-        // priority 2：與 AutoProjectile 等模組一致，可依需求調整
         event.setRotation(yaw, pitch, 2);
     }
 
@@ -106,24 +109,26 @@ public class BowAimbot extends Module {
 
     private EntityPlayer acquire(double speed) {
         EntityPlayer best = null;
-        double bestDistance = Double.MAX_VALUE;
+        float bestFov = Float.MAX_VALUE;
 
         for (EntityPlayer player : mc.theWorld.playerEntities) {
             if (!isValid(player)) {
                 continue;
             }
 
-            double distance = mc.thePlayer.getDistanceToEntity(player);
-            if (distance >= bestDistance) {
-                continue;
-            }
-
+            // 算不出彈道解就跳過
             if (solve(player, speed) == null) {
                 continue;
             }
 
+            // FOV 越小越優先（與準心角度最近）
+            float fov = RotationUtil.angleToEntity(player);
+            if (fov >= bestFov) {
+                continue;
+            }
+
             best = player;
-            bestDistance = distance;
+            bestFov = fov;
         }
 
         return best;
