@@ -33,7 +33,7 @@ public class BowAimbot extends Module {
     private static final int ROTATION_PRIORITY = 2;
     private static final int MAX_PREDICTION_ITERATIONS = 10;
     private static final double PREDICTION_EPSILON = 0.001;
-    private static final double PREDICTION_DAMPING = 0.5;
+    private static final double PREDICTION_DAMPING = 0.75;
     private static final double PLAYER_GRAVITY = 0.08;
     private static final double PLAYER_VERTICAL_DRAG = 0.98;
     private static final double PLAYER_ZERO_THRESHOLD = 0.005;
