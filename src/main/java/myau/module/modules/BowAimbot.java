@@ -34,6 +34,9 @@ public class BowAimbot extends Module {
     private static final int MAX_PREDICTION_ITERATIONS = 10;
     private static final double PREDICTION_EPSILON = 0.001;
     private static final double PREDICTION_DAMPING = 0.5;
+    private static final double PLAYER_GRAVITY = 0.08;
+    private static final double PLAYER_VERTICAL_DRAG = 0.98;
+    private static final double PLAYER_ZERO_THRESHOLD = 0.005;
 
     public final FloatProperty range = new FloatProperty("range", 40.0F, 5.0F, 100.0F);
     public final BooleanProperty throughWalls = new BooleanProperty("through-walls", true);
@@ -241,14 +244,121 @@ public class BowAimbot extends Module {
 
     private Vec3 center(EntityLivingBase entity, double ticks) {
         AxisAlignedBB box = entity.getEntityBoundingBox();
+
         double dx = (entity.posX - entity.lastTickPosX) * ticks;
         double dz = (entity.posZ - entity.lastTickPosZ) * ticks;
+        double dy = predictVerticalDisplacement(entity, ticks);
 
         return new Vec3(
                 (box.minX + box.maxX) / 2.0 + dx,
-                (box.minY + box.maxY) / 2.0,
+                (box.minY + box.maxY) / 2.0 + dy,
                 (box.minZ + box.maxZ) / 2.0 + dz
         );
+    }
+
+    /**
+     * Predicts vertical movement using the 1.8.9-style gravity/drag formula
+     * and clips movement against the current world's block collision boxes.
+     *
+     * This is a vertical-only approximation: future horizontal movement,
+     * moving entities, liquids, ladders and other special movement states
+     * are not simulated.
+     */
+    private double predictVerticalDisplacement(EntityLivingBase entity, double ticks) {
+        if (ticks <= 0.0) {
+            return 0.0;
+        }
+
+        if (entity.onGround && entity.motionY <= 0.0) {
+            return 0.0;
+        }
+
+        AxisAlignedBB box = entity.getEntityBoundingBox();
+
+        double velocityY = entity.motionY;
+        double displacementY = 0.0;
+
+        int wholeTicks = (int) Math.floor(ticks);
+        double partialTick = ticks - wholeTicks;
+        boolean hitGround = false;
+
+        // Simulate complete ticks.
+        for (int i = 0; i < wholeTicks; i++) {
+            if (Math.abs(velocityY) < PLAYER_ZERO_THRESHOLD) {
+                velocityY = 0.0;
+            }
+
+            velocityY = (velocityY - PLAYER_GRAVITY)
+                    * PLAYER_VERTICAL_DRAG;
+
+            double requestedY = velocityY;
+            double actualY = clipVerticalMotion(entity, box, requestedY);
+
+            displacementY += actualY;
+            box = box.offset(0.0, actualY, 0.0);
+
+            // Stop the prediction after landing.
+            if (requestedY < 0.0 && actualY != requestedY) {
+                hitGround = true;
+                break;
+            }
+
+            // A ceiling collision cancels upward velocity.
+            if (requestedY > 0.0 && actualY != requestedY) {
+                velocityY = 0.0;
+            }
+        }
+
+        // Interpolate the remaining fraction of a tick unless grounded.
+        if (partialTick > 0.0 && !hitGround) {
+            if (Math.abs(velocityY) < PLAYER_ZERO_THRESHOLD) {
+                velocityY = 0.0;
+            }
+
+            velocityY = (velocityY - PLAYER_GRAVITY)
+                    * PLAYER_VERTICAL_DRAG;
+
+            double requestedY = velocityY * partialTick;
+            double actualY = clipVerticalMotion(entity, box, requestedY);
+
+            displacementY += actualY;
+        }
+
+        return displacementY;
+    }
+
+    /**
+     * Clips a requested vertical offset against block collision boxes.
+     */
+    private double clipVerticalMotion(
+            EntityLivingBase entity,
+            AxisAlignedBB box,
+            double motionY
+    ) {
+        if (motionY == 0.0) {
+            return 0.0;
+        }
+
+        AxisAlignedBB sweptBox = box.addCoord(0.0, motionY, 0.0);
+        double clippedY = motionY;
+
+        for (AxisAlignedBB collision :
+                mc.theWorld.getCollidingBoundingBoxes(entity, sweptBox)) {
+
+            if (motionY < 0.0 && box.minY >= collision.maxY) {
+                clippedY = Math.max(
+                        clippedY,
+                        collision.maxY - box.minY
+                );
+            } else if (motionY > 0.0 && box.maxY <= collision.minY) {
+                clippedY = Math.min(
+                        clippedY,
+                        collision.minY - box.maxY
+                );
+            }
+        }
+
+        return clippedY;
     }
 
     private double[] solveFor(Vec3 goal, double speed) {
