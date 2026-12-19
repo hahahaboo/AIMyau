@@ -31,6 +31,9 @@ public class BowAimbot extends Module {
     private static final int MAX_TICKS = 120;
     private static final double UNREACHED = -1.0E9;
     private static final int ROTATION_PRIORITY = 2;
+    private static final int MAX_PREDICTION_ITERATIONS = 10;
+    private static final double PREDICTION_EPSILON = 0.001;
+    private static final double PREDICTION_DAMPING = 0.5;
 
     public final FloatProperty range = new FloatProperty("range", 40.0F, 5.0F, 100.0F);
     public final BooleanProperty throughWalls = new BooleanProperty("through-walls", true);
@@ -187,24 +190,50 @@ public class BowAimbot extends Module {
 
         return charge * 3.0;
     }
-
+    
     private double[] solve(EntityLivingBase entity, double speed) {
+        // 先計算玩家目前位置的瞄準結果
         double[] result = solveFor(center(entity, 0.0), speed);
 
         if (result == null) {
             return null;
         }
 
+        // 關閉 Predict 時，維持原本行為
         if (!this.predict.getValue()) {
             return result;
         }
 
-        for (int i = 0; i < 3; i++) {
-            double[] next = solveFor(center(entity, result[2]), speed);
+        // 初始飛行時間
+        double estimatedTicks = result[2];
+
+        for (int i = 0; i < MAX_PREDICTION_ITERATIONS; i++) {
+
+            // 根據目前預測的飛行時間，預測目標位置
+            Vec3 predictedPosition = center(entity, estimatedTicks);
+
+            // 使用新位置重新計算箭矢軌跡
+            double[] next = solveFor(predictedPosition, speed);
+
+            // 新預測無效時，保留最後有效結果
             if (next == null) {
                 break;
             }
+
+            // 比較新舊飛行時間
+            double timeDiff = Math.abs(next[2] - estimatedTicks);
+
+            // 更新有效瞄準結果
             result = next;
+
+            // 判斷是否收斂
+            if (timeDiff < PREDICTION_EPSILON) {
+                break;
+            }
+
+            // 使用阻尼，降低預測時間來回震盪的可能性
+            estimatedTicks +=
+                    (next[2] - estimatedTicks) * PREDICTION_DAMPING;
         }
 
         return result;
