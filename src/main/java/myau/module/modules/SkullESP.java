@@ -12,11 +12,13 @@ import myau.property.properties.ModeProperty;
 import myau.util.RenderUtil;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockSkull;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntitySkull;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.BlockPos;
+import net.minecraft.util.EnumFacing;
 
 import java.awt.*;
 import java.util.stream.Collectors;
@@ -45,36 +47,66 @@ public class SkullESP extends Module {
         }
     }
 
-    private AxisAlignedBB getSkullBox(BlockPos pos) {
-        // FULL：整個 1x1x1 方塊
+    /**
+     * 依 1.8.9 BlockSkull.setBlockBoundsBasedOnState 的數值，
+     * 為「單一」頭顱獨立計算 AABB，避免共用 Block bounds 被其他頭顱覆蓋。
+     */
+    private AxisAlignedBB getSkullBox(BlockPos pos, IBlockState state) {
+        // FULL：整格
         if (this.mode.getValue() == 1) {
             return new AxisAlignedBB(
-                    pos.getX(),
-                    pos.getY(),
-                    pos.getZ(),
-                    (double) pos.getX() + 1.0,
-                    (double) pos.getY() + 1.0,
-                    (double) pos.getZ() + 1.0
+                    pos.getX(), pos.getY(), pos.getZ(),
+                    pos.getX() + 1.0, pos.getY() + 1.0, pos.getZ() + 1.0
             );
         }
 
-        // DEFAULT：盡量貼齊頭顱實際邊框
-        Block block = mc.theWorld.getBlockState(pos).getBlock();
-        if (block instanceof BlockSkull) {
-            AxisAlignedBB selected = block.getSelectedBoundingBox(mc.theWorld, pos);
-            if (selected != null) {
-                return selected;
-            }
+        EnumFacing facing = EnumFacing.UP;
+        try {
+            facing = state.getValue(BlockSkull.FACING);
+        } catch (Exception ignored) {
+            // fallback UP
         }
 
-        // fallback：地上頭顱常見碰撞箱（約 0.5 高、置中）
+        double minX, minY, minZ, maxX, maxY, maxZ;
+
+        // 與原版 BlockSkull.setBlockBoundsBasedOnState 一致
+        switch (facing) {
+            case NORTH:
+                // 貼北牆：z 偏大
+                minX = 0.25; minY = 0.25; minZ = 0.5;
+                maxX = 0.75; maxY = 0.75; maxZ = 1.0;
+                break;
+            case SOUTH:
+                // 貼南牆：z 偏小
+                minX = 0.25; minY = 0.25; minZ = 0.0;
+                maxX = 0.75; maxY = 0.75; maxZ = 0.5;
+                break;
+            case WEST:
+                // 貼西牆：x 偏大
+                minX = 0.5; minY = 0.25; minZ = 0.25;
+                maxX = 1.0; maxY = 0.75; maxZ = 0.75;
+                break;
+            case EAST:
+                // 貼東牆：x 偏小
+                minX = 0.0; minY = 0.25; minZ = 0.25;
+                maxX = 0.5; maxY = 0.75; maxZ = 0.75;
+                break;
+            case UP:
+            case DOWN:
+            default:
+                // 放在地上（預設）
+                minX = 0.25; minY = 0.0; minZ = 0.25;
+                maxX = 0.75; maxY = 0.5; maxZ = 0.75;
+                break;
+        }
+
         return new AxisAlignedBB(
-                (double) pos.getX() + 0.25,
-                pos.getY(),
-                (double) pos.getZ() + 0.25,
-                (double) pos.getX() + 0.75,
-                (double) pos.getY() + 0.5,
-                (double) pos.getZ() + 0.75
+                pos.getX() + minX,
+                pos.getY() + minY,
+                pos.getZ() + minZ,
+                pos.getX() + maxX,
+                pos.getY() + maxY,
+                pos.getZ() + maxZ
         );
     }
 
@@ -95,18 +127,18 @@ public class SkullESP extends Module {
                 .collect(Collectors.toList())) {
 
             BlockPos pos = tile.getPos();
-            Block block = mc.theWorld.getBlockState(pos).getBlock();
+            IBlockState state = mc.theWorld.getBlockState(pos);
+            Block block = state.getBlock();
             if (!(block instanceof BlockSkull)) {
                 continue;
             }
 
-            AxisAlignedBB aabb = this.getSkullBox(pos).offset(
+            AxisAlignedBB aabb = this.getSkullBox(pos, state).offset(
                     -((IAccessorRenderManager) mc.getRenderManager()).getRenderPosX(),
                     -((IAccessorRenderManager) mc.getRenderManager()).getRenderPosY(),
                     -((IAccessorRenderManager) mc.getRenderManager()).getRenderPosZ()
             );
 
-            // 與 BedESP 相同：先外框（可選），再填滿
             if (this.outline.getValue()) {
                 RenderUtil.drawBoundingBox(aabb, r, g, b, 255, 1.5F);
             }
