@@ -11,17 +11,13 @@ import java.util.List;
 
 /**
  * 出站統一 Pipeline。
- * <p>
- * 順序：
  * <pre>
- *   Packet 進入
- *     → Stage[blink]  （BlinkManager 操控 gate）
- *     → Stage[lag]    （LagManager 操控 gate / tick 延遲）
- *     → 真正 send
+ *   Packet → Stage[blink] → Stage[lag] → vanilla send / sendFinal
  * </pre>
+ * Manager 只操控 gate；封包存在各 Stage。
  * <p>
- * 封包只存在各 Stage 佇列；Manager 只呼叫 setHolding / flushStage / 等 public 操控方法。
- * 設計上可讓 BlinkManager、LagManager 的既有 public API 行為保持不變（由 Manager 轉呼叫本類）。
+ * {@link #handleOutbound}：若被任一台 hold 回傳 true（Mixin 應 cancel）；
+ * 全部 PASS 回傳 false（交給原本 NetworkManager.sendPacket 繼續送出）。
  */
 public class OutboundPacketPipeline {
 
@@ -32,18 +28,9 @@ public class OutboundPacketPipeline {
     private final PacketStage lagStage = new PacketStage(STAGE_LAG);
     private final List<PacketStage> stages = Arrays.asList(this.blinkStage, this.lagStage);
 
-    /** 釋放進行中：新進封包改排隊，避免插到正在 flush 的舊封包前面 */
     private volatile boolean flushing = false;
-
-    /** Lag 目前設定的 tick 延遲上限（對應 LagManager.tickDelay） */
     private volatile int lagTickDelay = 0;
-
-    /** 最後一個有移動的 C03 位置（對應 LagManager.lastPosition） */
     private Vec3 lastPosition = new Vec3(0.0, 0.0, 0.0);
-
-    // =========================================================================
-    // Manager 操控介面（保留既有功能所需）
-    // =========================================================================
 
     public PacketStage getStage(String name) {
         if (STAGE_BLINK.equals(name)) {
@@ -75,14 +62,10 @@ public class OutboundPacketPipeline {
         return this.lagTickDelay;
     }
 
-    /**
-     * 對應 LagManager.setDelay(int)。
-     * delay &gt; 0 → lag gate hold；delay &lt;= 0 → 關閉 hold 並 flush lag stage。
-     */
     public void setLagTickDelay(int delay) {
-        this.lagTickDelay = delay;
-        this.lagStage.setHolding(delay > 0);
-        if (delay <= 0) {
+        this.lagTickDelay = Math.max(0, delay);
+        this.lagStage.setHolding(this.lagTickDelay > 0);
+        if (this.lagTickDelay <= 0) {
             flushStage(STAGE_LAG);
         }
     }
@@ -97,10 +80,15 @@ public class OutboundPacketPipeline {
         }
     }
 
-    /**
-     * 釋放指定 Stage：佇列內封包依 FIFO 傳給下一個 Stage（或最終 send）。
-     * 後面 Stage 若仍 hold，會再接住 → 跨 Stage 維持順序。
-     */
+    public void updateLastPositionFromPacket(Packet<?> packet) {
+        if (packet instanceof C03PacketPlayer) {
+            C03PacketPlayer c03 = (C03PacketPlayer) packet;
+            if (c03.isMoving()) {
+                this.lastPosition = new Vec3(c03.getPositionX(), c03.getPositionY(), c03.getPositionZ());
+            }
+        }
+    }
+
     public void flushStage(String stageName) {
         PacketStage stage = getStage(stageName);
         if (stage == null) {
@@ -114,10 +102,6 @@ public class OutboundPacketPipeline {
         }
     }
 
-    /**
-     * 一次清空並送出所有 Stage（斷線 / 死亡等）。
-     * 對應各 Manager 在 login / death 時的 setBlinkState(false) / setDelay(0) 行為。
-     */
     public void flushAll() {
         this.flushing = true;
         try {
@@ -131,21 +115,22 @@ public class OutboundPacketPipeline {
         }
     }
 
-    /**
-     * Lag 每個 tick：所有 lag 佇列內封包 tickAge++，再嘗試釋放已到期的（從 head 開始，FIFO）。
-     * 對應原本 LagManager.incrementDelays + flushQueue。
-     */
+    /** 每 tick：tickAge++ 後釋放到期封包 */
     public void onLagTick() {
+        if (!this.lagStage.isEmpty()) {
+            Iterator<PacketStage.TimedPacket> it = this.lagStage.iterator();
+            while (it.hasNext()) {
+                it.next().tickAge++;
+            }
+        }
+        flushLagDue();
+    }
+
+    /** 只釋放到期、不遞增（對應原 handlePacket 開頭的 flushQueue） */
+    public void flushLagDue() {
         if (this.lagStage.isEmpty()) {
             return;
         }
-        // 遞增
-        Iterator<PacketStage.TimedPacket> it = this.lagStage.iterator();
-        while (it.hasNext()) {
-            PacketStage.TimedPacket tp = it.next();
-            tp.tickAge++;
-        }
-        // 從 head 釋放已超過 tickDelay 的
         this.flushing = true;
         try {
             while (!this.lagStage.isEmpty()) {
@@ -153,7 +138,6 @@ public class OutboundPacketPipeline {
                 if (head == null) {
                     break;
                 }
-                // 與原版邏輯一致：tickDelay > 0 且 delay <= tickDelay → 還要再等
                 if (this.lagTickDelay > 0 && head.tickAge <= this.lagTickDelay) {
                     break;
                 }
@@ -165,15 +149,11 @@ public class OutboundPacketPipeline {
         }
     }
 
-    /**
-     * 供 BlinkManager.countMovement() 使用：統計 blink stage 內 C03 數量。
-     */
     public long countBlinkMovementPackets() {
         long count = 0L;
         Iterator<PacketStage.TimedPacket> it = this.blinkStage.iterator();
         while (it.hasNext()) {
-            PacketStage.TimedPacket tp = it.next();
-            if (tp.packet instanceof C03PacketPlayer) {
+            if (it.next().packet instanceof C03PacketPlayer) {
                 count++;
             }
         }
@@ -196,18 +176,21 @@ public class OutboundPacketPipeline {
         return this.lagStage.isEmpty();
     }
 
-    // =========================================================================
-    // Mixin 入口：新出站封包
-    // =========================================================================
+    public void offerToStage(String stageName, Packet<?> packet) {
+        PacketStage stage = getStage(stageName);
+        if (stage != null) {
+            stage.offer(packet, System.currentTimeMillis());
+        }
+    }
 
     /**
-     * @return true 表示 Pipeline 已接手（hold 或已送出），呼叫端應 cancel 原本 send
+     * @return true = 已 hold，Mixin 應 cancel；
+     *         false = 全部 PASS，交給 vanilla sendPacket。
      */
     public boolean handleOutbound(Packet<?> packet) {
         long now = System.currentTimeMillis();
 
         if (this.flushing) {
-            // 釋放期間：新封包排到第一個仍在 hold 的 Stage，避免插隊
             if (this.blinkStage.isHolding()) {
                 this.blinkStage.offer(packet, now);
                 return true;
@@ -216,26 +199,29 @@ public class OutboundPacketPipeline {
                 this.lagStage.offer(packet, now);
                 return true;
             }
-            sendFinal(packet);
-            return true;
+            return false;
         }
 
         return enterStage(0, packet, now);
     }
 
-    // =========================================================================
-    // 內部
-    // =========================================================================
-
     private boolean enterStage(int index, Packet<?> packet, long receiveAt) {
         if (index >= this.stages.size()) {
-            sendFinal(packet);
-            return true;
+            updateLastPositionFromPacket(packet);
+            return false;
         }
 
         PacketStage stage = this.stages.get(index);
         long ageMs = System.currentTimeMillis() - receiveAt;
         GateDecision decision = stage.decide(packet, ageMs);
+
+        // 與原 BlinkManager.offerPacket 一致：佇列空時不 hold ConfirmTransaction
+        if (decision == GateDecision.HOLD
+                && stage == this.blinkStage
+                && stage.isEmpty()
+                && packet instanceof net.minecraft.network.play.client.C0FPacketConfirmTransaction) {
+            decision = GateDecision.PASS;
+        }
 
         switch (decision) {
             case HOLD:
@@ -256,7 +242,6 @@ public class OutboundPacketPipeline {
             sendFinal(tp.packet);
             return;
         }
-        // 帶著同一個 TimedPacket 進入下一 Stage（保留 receiveAt / tickAge）
         int next = idx + 1;
         if (next >= this.stages.size()) {
             sendFinal(tp.packet);
@@ -274,19 +259,13 @@ public class OutboundPacketPipeline {
                 break;
             case PASS:
             default:
-                // 再往後
                 passToNext(nextStage, tp);
                 break;
         }
     }
 
     private void sendFinal(Packet<?> packet) {
-        if (packet instanceof C03PacketPlayer) {
-            C03PacketPlayer c03 = (C03PacketPlayer) packet;
-            if (c03.isMoving()) {
-                this.lastPosition = new Vec3(c03.getPositionX(), c03.getPositionY(), c03.getPositionZ());
-            }
-        }
+        updateLastPositionFromPacket(packet);
         PacketUtil.sendPacketNoEvent(packet);
     }
 }
