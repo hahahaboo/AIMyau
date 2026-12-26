@@ -5,6 +5,8 @@ import myau.command.commands.*;
 import myau.config.Config;
 import myau.event.EventManager;
 import myau.management.*;
+import myau.management.pipeline.InboundPacketPipeline;
+import myau.management.pipeline.OutboundPacketPipeline;
 import myau.module.Module;
 import myau.module.ModuleManager;
 import myau.module.modules.*;
@@ -27,6 +29,8 @@ public class Myau {
     public static FloatManager floatManager;
     public static FriendManager friendManager;
     public static LagManager lagManager;
+    public static InboundPacketPipeline inboundPipeline;
+    public static OutboundPacketPipeline outboundPipeline;
     public static MacroManager macroManager;
     public static ModuleManager moduleManager;
     public static PlayerStateManager playerStateManager;
@@ -45,6 +49,8 @@ public class Myau {
         floatManager = new FloatManager();
         friendManager = new FriendManager();
         lagManager = new LagManager();
+        inboundPipeline = new InboundPacketPipeline();
+        outboundPipeline = new OutboundPacketPipeline();
         macroManager = new MacroManager();
         moduleManager = new ModuleManager();
         playerStateManager = new PlayerStateManager();
