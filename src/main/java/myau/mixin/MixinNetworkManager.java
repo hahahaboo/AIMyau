@@ -9,6 +9,8 @@ import myau.events.PacketEvent;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.network.Packet;
 import net.minecraft.network.play.INetHandlerPlayClient;
+import net.minecraft.network.play.client.C00PacketKeepAlive;
+import net.minecraft.network.play.client.C01PacketChatMessage;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,10 +21,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.concurrent.Future;
 
 /**
- * 入站：DelayManager.shouldDelay（例外邏輯保留）→ hold 進 inbound pipeline
- *       否則 inboundPipeline.dispatchReceive（PacketEvent + process，BackTrack 不改）
- * 出站：PacketEvent(SEND) → playerStateManager → outboundPipeline.handleOutbound
- *       （blink → lag 統一 FIFO；未 hold 則 false，交給 vanilla send）
+ * 入站：
+ *   DelayManager.shouldDelay → hold 進 pipeline 並 cancel
+ *   否則與原版相同：只 fire PacketEvent，僅在 event cancel 時才 cancel
+ *   （不可自行 processPacket，否則登入 / 進世界會壞）
+ *
+ * 出站：
+ *   PacketEvent(SEND) → playerState → outboundPipeline（blink→lag）
+ *   僅在 pipeline hold 時 cancel；PASS 交給 vanilla send
  */
 @SideOnly(Side.CLIENT)
 @Mixin({NetworkManager.class})
@@ -35,21 +41,18 @@ public abstract class MixinNetworkManager {
     @SuppressWarnings("unchecked")
     private void channelRead0(ChannelHandlerContext channelHandlerContext, Packet<?> packet, CallbackInfo callbackInfo) {
         if (!packet.getClass().getName().startsWith("net.minecraft.network.play.client")) {
-            // 1) Delay 例外與是否 hold：仍由 DelayManager.shouldDelay 決定（功能不變）
-            if (Myau.delayManager != null && Myau.delayManager.shouldDelay((Packet<INetHandlerPlayClient>) packet)) {
-                // shouldDelay 內部已 hold 進 inbound pipeline
+            // Delay hold：封包進 inbound pipeline，不交給 vanilla
+            if (Myau.delayManager != null
+                    && Myau.delayManager.shouldDelay((Packet<INetHandlerPlayClient>) packet)) {
                 callbackInfo.cancel();
-            } else if (Myau.inboundPipeline != null) {
-                // 2) 未 delay：統一 fire RECEIVE event + process（BackTrack 走 Event）
-                Myau.inboundPipeline.dispatchReceive(packet);
+                return;
+            }
+            // 與原版一致：只發 RECEIVE event，不自行 process
+            // BackTrack 等模組仍走 PacketEvent；未 cancel 則讓 channelRead0 繼續
+            PacketEvent event = new PacketEvent(EventType.RECEIVE, packet);
+            EventManager.call(event);
+            if (event.isCancelled()) {
                 callbackInfo.cancel();
-            } else {
-                // 後備：原邏輯
-                PacketEvent event = new PacketEvent(EventType.RECEIVE, packet);
-                EventManager.call(event);
-                if (event.isCancelled()) {
-                    callbackInfo.cancel();
-                }
             }
         }
     }
@@ -68,32 +71,33 @@ public abstract class MixinNetworkManager {
                 return;
             }
 
-            if (Myau.playerStateManager != null) {
-                if (Myau.outboundPipeline != null) {
-                    if (!Myau.outboundPipeline.isFlushing()) {
-                        Myau.playerStateManager.handlePacket(packet);
-                    }
-                    // 例外封包（KeepAlive / Chat）不進 pipeline hold，與原 Lag/Blink 一致
-                    if (isOutboundExempt(packet)) {
-                        return;
-                    }
-                    if (Myau.outboundPipeline.handleOutbound(packet)) {
-                        callbackInfo.cancel();
-                    }
-                    // false → 不 cancel，交給 vanilla send
-                } else if (Myau.blinkManager != null && Myau.lagManager != null) {
-                    // 後備：原路徑
-                    if (!Myau.lagManager.isFlushing()) {
-                        Myau.playerStateManager.handlePacket(packet);
-                        if (Myau.blinkManager.isBlinking()) {
-                            if (Myau.blinkManager.offerPacket(packet)) {
-                                callbackInfo.cancel();
-                                return;
-                            }
-                        }
-                        if (Myau.lagManager.handlePacket(packet)) {
+            if (Myau.playerStateManager == null) {
+                return;
+            }
+
+            if (Myau.outboundPipeline != null) {
+                if (!Myau.outboundPipeline.isFlushing()) {
+                    Myau.playerStateManager.handlePacket(packet);
+                }
+                // KeepAlive / Chat 不進 pipeline（與原 Blink/Lag 例外一致）
+                if (isOutboundExempt(packet)) {
+                    return;
+                }
+                // true = 被 hold → cancel；false = 交給 vanilla send
+                if (Myau.outboundPipeline.handleOutbound(packet)) {
+                    callbackInfo.cancel();
+                }
+            } else if (Myau.blinkManager != null && Myau.lagManager != null) {
+                if (!Myau.lagManager.isFlushing()) {
+                    Myau.playerStateManager.handlePacket(packet);
+                    if (Myau.blinkManager.isBlinking()) {
+                        if (Myau.blinkManager.offerPacket(packet)) {
                             callbackInfo.cancel();
+                            return;
                         }
+                    }
+                    if (Myau.lagManager.handlePacket(packet)) {
+                        callbackInfo.cancel();
                     }
                 }
             }
@@ -112,29 +116,31 @@ public abstract class MixinNetworkManager {
             CallbackInfo callbackInfo
     ) {
         if (!packet.getClass().getName().startsWith("net.minecraft.network.play.server")) {
-            if (Myau.playerStateManager != null) {
-                if (Myau.outboundPipeline != null) {
-                    if (!Myau.outboundPipeline.isFlushing()) {
-                        Myau.playerStateManager.handlePacket(packet);
-                    }
-                    if (isOutboundExempt(packet)) {
-                        return;
-                    }
-                    if (Myau.outboundPipeline.handleOutbound(packet)) {
-                        callbackInfo.cancel();
-                    }
-                } else if (Myau.blinkManager != null && Myau.lagManager != null) {
-                    if (!Myau.lagManager.isFlushing()) {
-                        Myau.playerStateManager.handlePacket(packet);
-                        if (Myau.blinkManager.isBlinking()) {
-                            if (Myau.blinkManager.offerPacket(packet)) {
-                                callbackInfo.cancel();
-                                return;
-                            }
-                        }
-                        if (Myau.lagManager.handlePacket(packet)) {
+            if (Myau.playerStateManager == null) {
+                return;
+            }
+
+            if (Myau.outboundPipeline != null) {
+                if (!Myau.outboundPipeline.isFlushing()) {
+                    Myau.playerStateManager.handlePacket(packet);
+                }
+                if (isOutboundExempt(packet)) {
+                    return;
+                }
+                if (Myau.outboundPipeline.handleOutbound(packet)) {
+                    callbackInfo.cancel();
+                }
+            } else if (Myau.blinkManager != null && Myau.lagManager != null) {
+                if (!Myau.lagManager.isFlushing()) {
+                    Myau.playerStateManager.handlePacket(packet);
+                    if (Myau.blinkManager.isBlinking()) {
+                        if (Myau.blinkManager.offerPacket(packet)) {
                             callbackInfo.cancel();
+                            return;
                         }
+                    }
+                    if (Myau.lagManager.handlePacket(packet)) {
+                        callbackInfo.cancel();
                     }
                 }
             }
@@ -142,7 +148,6 @@ public abstract class MixinNetworkManager {
     }
 
     private static boolean isOutboundExempt(Packet<?> packet) {
-        return packet instanceof net.minecraft.network.play.client.C00PacketKeepAlive
-                || packet instanceof net.minecraft.network.play.client.C01PacketChatMessage;
+        return packet instanceof C00PacketKeepAlive || packet instanceof C01PacketChatMessage;
     }
 }
