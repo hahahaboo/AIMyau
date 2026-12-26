@@ -1,11 +1,12 @@
 package myau.management;
 
+import myau.Myau;
 import myau.enums.BlinkModules;
 import myau.event.EventTarget;
 import myau.event.types.EventType;
 import myau.events.PacketEvent;
 import myau.events.TickEvent;
-import myau.util.PacketUtil;
+import myau.management.pipeline.OutboundPacketPipeline;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.Packet;
 import net.minecraft.network.handshake.client.C00Handshake;
@@ -21,18 +22,29 @@ import net.minecraft.network.status.client.C01PacketPing;
 import java.util.Deque;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
+/**
+ * BlinkManager — public API 完全保留。
+ * 封包改存於 {@link OutboundPacketPipeline} 的 blink Stage；
+ * {@link #blinkedPackets} 仍保留作為相容鏡像（外部若直接讀取可看到 offerPacket 路徑的內容）。
+ */
 public class BlinkManager {
     public static Minecraft mc = Minecraft.getMinecraft();
     public BlinkModules blinkModule = BlinkModules.NONE;
     public boolean blinking = false;
+    /** 相容用鏡像佇列；實際 hold 以 outbound pipeline blink stage 為準 */
     public Deque<Packet<?>> blinkedPackets = new ConcurrentLinkedDeque<>();
 
     public boolean offerPacket(Packet<?> packet) {
         if (this.blinkModule == BlinkModules.NONE || packet instanceof C00PacketKeepAlive || packet instanceof C01PacketChatMessage) {
             return false;
-        } else if (this.blinkedPackets.isEmpty() && packet instanceof C0FPacketConfirmTransaction) {
+        } else if (isBlinkQueueEmpty() && packet instanceof C0FPacketConfirmTransaction) {
             return false;
         } else {
+            // 實際存入 pipeline
+            if (Myau.outboundPipeline != null) {
+                Myau.outboundPipeline.offerToStage(OutboundPacketPipeline.STAGE_BLINK, packet);
+            }
+            // 鏡像（相容）
             this.blinkedPackets.offer(packet);
             return true;
         }
@@ -45,16 +57,18 @@ public class BlinkManager {
         if (state) {
             this.blinkModule = module;
             this.blinking = true;
+            if (Myau.outboundPipeline != null) {
+                Myau.outboundPipeline.setHolding(OutboundPacketPipeline.STAGE_BLINK, true);
+            }
         } else {
-            if (blinkModule != module) {
+            if (this.blinkModule != module) {
                 return false;
             }
             this.blinking = false;
-            if (Minecraft.getMinecraft().getNetHandler() != null && this.blinkedPackets.isEmpty()) {
-                return true;
-            }
-            for (Packet<?> blinkedPacket : blinkedPackets) {
-                PacketUtil.sendPacketNoEvent(blinkedPacket);
+            if (Myau.outboundPipeline != null) {
+                Myau.outboundPipeline.setHolding(OutboundPacketPipeline.STAGE_BLINK, false);
+                // 釋放 blink → 依 FIFO 傳給 lag stage（或直接 send）
+                Myau.outboundPipeline.flushStage(OutboundPacketPipeline.STAGE_BLINK);
             }
             this.blinkedPackets.clear();
             this.blinkModule = BlinkModules.NONE;
@@ -67,11 +81,21 @@ public class BlinkManager {
     }
 
     public long countMovement() {
+        if (Myau.outboundPipeline != null) {
+            return Myau.outboundPipeline.countBlinkMovementPackets();
+        }
         return this.blinkedPackets.stream().filter(packet -> packet instanceof C03PacketPlayer).count();
     }
 
     public boolean isBlinking() {
-        return blinking;
+        return this.blinking;
+    }
+
+    private boolean isBlinkQueueEmpty() {
+        if (Myau.outboundPipeline != null) {
+            return Myau.outboundPipeline.isBlinkQueueEmpty();
+        }
+        return this.blinkedPackets.isEmpty();
     }
 
     @EventTarget
@@ -88,7 +112,7 @@ public class BlinkManager {
     @EventTarget
     public void onTick(TickEvent event) {
         if (event.getType() == EventType.POST) {
-            if (mc.thePlayer.isDead) {
+            if (mc.thePlayer != null && mc.thePlayer.isDead) {
                 this.setBlinkState(false, this.blinkModule);
             }
         }

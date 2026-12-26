@@ -1,10 +1,12 @@
 package myau.management;
 
+import myau.Myau;
 import myau.enums.DelayModules;
 import myau.event.EventTarget;
 import myau.event.types.EventType;
 import myau.events.PacketEvent;
 import myau.events.TickEvent;
+import myau.management.pipeline.InboundPacketPipeline;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
 import net.minecraft.network.Packet;
@@ -22,10 +24,16 @@ import net.minecraft.network.status.client.C01PacketPing;
 import java.util.Deque;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
+/**
+ * DelayManager — public API 完全保留。
+ * 封包改存於 {@link InboundPacketPipeline} 的 delay Stage；
+ * 釋放時走 pipeline flush → PacketEvent（BackTrack 不改）→ processPacket。
+ */
 public class DelayManager {
     public static Minecraft mc = Minecraft.getMinecraft();
     public DelayModules delayModule = DelayModules.NONE;
     public long delay = 0L;
+    /** 相容用鏡像佇列；實際 hold 以 inbound pipeline delay stage 為準 */
     public Deque<Packet<INetHandlerPlayClient>> delayedPacket = new ConcurrentLinkedDeque<>();
 
     public boolean shouldDelay(Packet<INetHandlerPlayClient> packet) {
@@ -41,6 +49,11 @@ public class DelayManager {
                     return false;
                 }
             }
+            // 實際存入 pipeline
+            if (Myau.inboundPipeline != null) {
+                Myau.inboundPipeline.holdInbound(packet);
+            }
+            // 鏡像
             this.delayedPacket.offer(packet);
             return true;
         } else {
@@ -51,21 +64,32 @@ public class DelayManager {
 
     public boolean setDelayState(boolean state, DelayModules delayModule) {
         if (state) {
-            this.delay = 0;
+            this.delay = 0L;
             this.delayModule = delayModule;
+            if (Myau.inboundPipeline != null) {
+                Myau.inboundPipeline.resetDelayTicks();
+                Myau.inboundPipeline.setHolding(InboundPacketPipeline.STAGE_DELAY, true);
+            }
         } else {
             this.delayModule = DelayModules.NONE;
-            if (Minecraft.getMinecraft().getNetHandler() != null && this.delayedPacket.isEmpty()) {
-                return true;
-            }
-            while (true) {
-                Packet<INetHandlerPlayClient> packet = this.delayedPacket.poll();
-                if (packet == null) {
-                    this.delayedPacket.clear();
-                    break;
+            if (Myau.inboundPipeline != null) {
+                Myau.inboundPipeline.setHolding(InboundPacketPipeline.STAGE_DELAY, false);
+                // 釋放 → FIFO → PacketEvent + process（BackTrack 可攔截）
+                Myau.inboundPipeline.flushStage(InboundPacketPipeline.STAGE_DELAY);
+                Myau.inboundPipeline.resetDelayTicks();
+            } else if (Minecraft.getMinecraft().getNetHandler() != null) {
+                // pipeline 尚未就緒時的後備（與原版相同）
+                while (true) {
+                    Packet<INetHandlerPlayClient> packet = this.delayedPacket.poll();
+                    if (packet == null) {
+                        this.delayedPacket.clear();
+                        break;
+                    }
+                    packet.processPacket(Minecraft.getMinecraft().getNetHandler());
                 }
-                packet.processPacket(Minecraft.getMinecraft().getNetHandler());
             }
+            this.delayedPacket.clear();
+            this.delay = 0L;
         }
         return this.delayModule != DelayModules.NONE;
     }
@@ -79,6 +103,9 @@ public class DelayManager {
     }
 
     public long getDelay() {
+        if (Myau.inboundPipeline != null && this.delayModule != DelayModules.NONE) {
+            return Myau.inboundPipeline.getDelayTicks();
+        }
         return this.delay;
     }
 
@@ -96,11 +123,14 @@ public class DelayManager {
     @EventTarget
     public void onTick(TickEvent event) {
         if (event.getType() == EventType.POST) {
-            if (mc.thePlayer.isDead) {
+            if (mc.thePlayer != null && mc.thePlayer.isDead) {
                 this.setDelayState(false, this.delayModule);
             }
             if (this.delayModule != DelayModules.NONE) {
                 this.delay++;
+                if (Myau.inboundPipeline != null) {
+                    Myau.inboundPipeline.incrementDelayTicks();
+                }
             }
         }
     }
