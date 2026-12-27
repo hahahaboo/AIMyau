@@ -1,5 +1,6 @@
 package myau.management;
 
+import myau.Myau;
 import myau.enums.BlinkModules;
 import myau.event.EventTarget;
 import myau.event.types.EventType;
@@ -54,7 +55,11 @@ public class BlinkManager {
                 return true;
             }
             for (Packet<?> blinkedPacket : blinkedPackets) {
-                PacketUtil.sendPacketNoEvent(blinkedPacket);
+                if (!Myau.lagManager.isFlushing()) {
+                    if (!Myau.lagManager.handlePacket(blinkedPacket)) {
+                        PacketUtil.sendPacketNoEvent(blinkedPacket);
+                    }
+                }
             }
             this.blinkedPackets.clear();
             this.blinkModule = BlinkModules.NONE;
