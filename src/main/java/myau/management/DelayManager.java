@@ -1,6 +1,7 @@
 package myau.management;
 
 import myau.enums.DelayModules;
+import myau.event.EventManager;
 import myau.event.EventTarget;
 import myau.event.types.EventType;
 import myau.events.PacketEvent;
@@ -64,7 +65,11 @@ public class DelayManager {
                     this.delayedPacket.clear();
                     break;
                 }
-                packet.processPacket(Minecraft.getMinecraft().getNetHandler());
+                PacketEvent event = new PacketEvent(EventType.RECEIVE, packet);
+                EventManager.call(event);
+                if (!event.isCancelled()) {
+                    packet.processPacket(Minecraft.getMinecraft().getNetHandler());
+                }
             }
         }
         return this.delayModule != DelayModules.NONE;
