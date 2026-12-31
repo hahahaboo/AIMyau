@@ -58,8 +58,6 @@ public class BowAimbot extends Module {
 
     private float currentYaw;
     private float currentPitch;
-    /** True for the rest of the tick after we applied silent server rotation. */
-    private boolean silentRotating;
     private final Map<Integer, VelocitySample> velocityMap = new HashMap<>();
 
     public BowAimbot() {
@@ -72,13 +70,11 @@ public class BowAimbot extends Module {
             this.currentYaw = mc.thePlayer.rotationYaw;
             this.currentPitch = mc.thePlayer.rotationPitch;
         }
-        this.silentRotating = false;
         this.velocityMap.clear();
     }
 
     @Override
     public void onDisabled() {
-        this.silentRotating = false;
         this.velocityMap.clear();
     }
 
@@ -90,8 +86,6 @@ public class BowAimbot extends Module {
         if (mc.thePlayer == null || mc.theWorld == null) {
             return;
         }
-
-        this.silentRotating = false;
 
         if (!isDrawingBow()) {
             this.currentYaw = mc.thePlayer.rotationYaw;
@@ -143,8 +137,10 @@ public class BowAimbot extends Module {
         if (this.silentAim.getValue()) {
             // Silent: only change server rotations via UpdateEvent (do not touch client view)
             event.setRotation(newYaw, newPitch, 1);
-            event.setPervRotation(newYaw, 1);
-            this.silentRotating = true;
+            // Move-fix: align movement / RotationState to server yaw (KillAura SILENT style)
+            if (this.moveFix.getValue()) {
+                event.setPervRotation(newYaw, 1);
+            }
         } else {
             // Non-silent: client visual aim via RotationManager (baimbot branch behavior)
             Myau.rotationManager.setRotation(newYaw, newPitch, 1, true);
@@ -153,20 +149,17 @@ public class BowAimbot extends Module {
 
     /**
      * Correct strafe while silent-aiming so WASD follows server yaw, not client look.
-     * Only active when Silent Aim + move-fix are both on.
+     * Gated by RotationState (filled after setPervRotation in UpdateEvent PRE).
      */
     @EventTarget
     public void onMove(MoveInputEvent event) {
-        if (!this.isEnabled() || !this.silentAim.getValue()) {
+        if (!this.isEnabled() || !this.silentAim.getValue() || !this.moveFix.getValue()) {
             return;
         }
-        if (!this.silentRotating || !MoveUtil.isForwardPressed()) {
-            return;
-        }
-        if (RotationState.isActived() && RotationState.getPriority() == 1.0F) {
+        if (RotationState.isActived()
+                && RotationState.getPriority() == 1.0F
+                && MoveUtil.isForwardPressed()) {
             MoveUtil.fixStrafe(RotationState.getSmoothedYaw());
-        } else {
-            MoveUtil.fixStrafe(this.currentYaw);
         }
     }
 
