@@ -3,14 +3,16 @@ package myau.module.modules;
 import myau.Myau;
 import myau.event.EventTarget;
 import myau.event.types.EventType;
+import myau.events.MoveInputEvent;
 import myau.events.UpdateEvent;
+import myau.management.RotationState;
 import myau.module.Category;
 import myau.module.Module;
 import myau.property.properties.BooleanProperty;
 import myau.property.properties.FloatProperty;
 import myau.property.properties.IntProperty;
 import myau.property.properties.ModeProperty;
-import myau.util.RotationUtil;
+import myau.util.MoveUtil;
 import myau.util.TeamUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
@@ -23,7 +25,6 @@ import net.minecraft.util.MathHelper;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -31,6 +32,7 @@ import java.util.Map;
  * Adapted from Vape v3 BowAimbot for AIMyau (Forge 1.8.9).
  * Aims at a target with movement prediction + bow trajectory correction
  * while drawing a bow.
+ * Base: AIMyau baimbot branch latest + move-fix for Silent Aim.
  */
 public class BowAimbot extends Module {
 
@@ -45,6 +47,8 @@ public class BowAimbot extends Module {
     public final FloatProperty horizontalSpeed = new FloatProperty("horizontal-speed", 5.0F, 0.1F, 15.0F);
     public final FloatProperty verticalSpeed = new FloatProperty("vertical-speed", 5.0F, 0.1F, 15.0F);
     public final BooleanProperty silentAim = new BooleanProperty("silent-aim", false);
+    /** Only used while Silent Aim is on (same idea as KillAura SILENT / AutoProjectile). */
+    public final BooleanProperty moveFix = new BooleanProperty("move-fix", true, this.silentAim::getValue);
     public final BooleanProperty targetInvisibles = new BooleanProperty("target-invisibles", false);
     public final BooleanProperty players = new BooleanProperty("players", true);
     public final BooleanProperty mobs = new BooleanProperty("mobs", false);
@@ -54,6 +58,8 @@ public class BowAimbot extends Module {
 
     private float currentYaw;
     private float currentPitch;
+    /** True for the rest of the tick after we applied silent server rotation. */
+    private boolean silentRotating;
     private final Map<Integer, VelocitySample> velocityMap = new HashMap<>();
 
     public BowAimbot() {
@@ -66,11 +72,13 @@ public class BowAimbot extends Module {
             this.currentYaw = mc.thePlayer.rotationYaw;
             this.currentPitch = mc.thePlayer.rotationPitch;
         }
+        this.silentRotating = false;
         this.velocityMap.clear();
     }
 
     @Override
     public void onDisabled() {
+        this.silentRotating = false;
         this.velocityMap.clear();
     }
 
@@ -82,6 +90,8 @@ public class BowAimbot extends Module {
         if (mc.thePlayer == null || mc.theWorld == null) {
             return;
         }
+
+        this.silentRotating = false;
 
         if (!isDrawingBow()) {
             this.currentYaw = mc.thePlayer.rotationYaw;
@@ -97,7 +107,7 @@ public class BowAimbot extends Module {
             return;
         }
 
-        // Charge progress 0..1 (ItemBow.getIsCharging uses use duration)
+        // Charge progress 0..1 (ItemBow charging uses use duration)
         int useCount = mc.thePlayer.getItemInUseDuration();
         float charge = Math.min(1.0F, (float) useCount / 20.0F);
         if (charge < 0.1F) {
@@ -131,9 +141,32 @@ public class BowAimbot extends Module {
         this.currentPitch = newPitch;
 
         if (this.silentAim.getValue()) {
+            // Silent: only change server rotations via UpdateEvent (do not touch client view)
             event.setRotation(newYaw, newPitch, 1);
+            event.setPervRotation(newYaw, 1);
+            this.silentRotating = true;
         } else {
+            // Non-silent: client visual aim via RotationManager (baimbot branch behavior)
             Myau.rotationManager.setRotation(newYaw, newPitch, 1, true);
+        }
+    }
+
+    /**
+     * Correct strafe while silent-aiming so WASD follows server yaw, not client look.
+     * Only active when Silent Aim + move-fix are both on.
+     */
+    @EventTarget
+    public void onMove(MoveInputEvent event) {
+        if (!this.isEnabled() || !this.silentAim.getValue()) {
+            return;
+        }
+        if (!this.silentRotating || !MoveUtil.isForwardPressed()) {
+            return;
+        }
+        if (RotationState.isActived() && RotationState.getPriority() == 1.0F) {
+            MoveUtil.fixStrafe(RotationState.getSmoothedYaw());
+        } else {
+            MoveUtil.fixStrafe(this.currentYaw);
         }
     }
 
@@ -228,7 +261,6 @@ public class BowAimbot extends Module {
         double underSqrt = v4 - g * (g * horizontal * horizontal + 2.0 * dy * v2);
 
         if (underSqrt < 0.0 || horizontal < 1.0E-4) {
-            // Fallback: simple aim
             return (float) (-Math.toDegrees(Math.atan2(dy, horizontal)));
         }
 
@@ -255,10 +287,8 @@ public class BowAimbot extends Module {
         }
 
         if (this.sort.getValue() == 1) {
-            // FOV
-            candidates.sort(Comparator.comparingDouble(e -> angleToEntity(e)));
+            candidates.sort(Comparator.comparingDouble(this::angleToEntity));
         } else {
-            // Distance
             candidates.sort(Comparator.comparingDouble(e -> mc.thePlayer.getDistanceToEntity(e)));
         }
 
@@ -334,7 +364,6 @@ public class BowAimbot extends Module {
             lastTick = tick;
             samples.add(new double[]{mx, mz});
             if (samples.size() > 6) {
-                // keep newest 6
                 while (samples.size() > 6) {
                     samples.remove(0);
                 }
