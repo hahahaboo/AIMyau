@@ -41,7 +41,7 @@ public class BowAimbot extends Module {
     private static final double GRAVITY = 0.05;
 
     public final ModeProperty sort = new ModeProperty("sort", 0, new String[]{"DISTANCE", "FOV"});
-    public final IntProperty maxAngle = new IntProperty("max-angle", 90, 35, 360);
+    public final IntProperty maxAngle = new IntProperty("max-angle", 90, 30, 360);
     public final FloatProperty horizontalSpeed = new FloatProperty("horizontal-speed", 5.0F, 0.1F, 15.0F);
     public final FloatProperty verticalSpeed = new FloatProperty("vertical-speed", 5.0F, 0.1F, 15.0F);
     public final BooleanProperty silentAim = new BooleanProperty("silent-aim", false);
@@ -131,13 +131,9 @@ public class BowAimbot extends Module {
         this.currentPitch = newPitch;
 
         if (this.silentAim.getValue()) {
-            // Server-side / silent: set via UpdateEvent (priority similar to KillAura)
             event.setRotation(newYaw, newPitch, 1);
-            Myau.rotationManager.setRotation(newYaw, newPitch, 1, true);
         } else {
-            // Client visual aim
-            mc.thePlayer.rotationYaw = newYaw;
-            mc.thePlayer.rotationPitch = newPitch;
+            Myau.rotationManager.setRotation(newYaw, newPitch, 1, true);
         }
     }
 
