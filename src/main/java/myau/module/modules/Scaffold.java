@@ -109,7 +109,6 @@ public class Scaffold extends Module {
     public final PercentProperty speedMotion = new PercentProperty("speed-motion", 100);
     public final ModeProperty tower = new ModeProperty("tower", 0, new String[]{"NONE", "VANILLA", "EXTRA", "TELLY"});
     public final BooleanProperty jumpFix = new BooleanProperty("jump-fix", true, () -> this.rotationMode.getValue() == 5 && (this.tower.getValue() == 0 || this.tower.getValue() == 3));
-    public final BooleanProperty hypixeltower = new BooleanProperty("hypixeltower", false);
     public final BooleanProperty safe = new BooleanProperty("safe", false, () -> this.tower.getValue() == 3);
     public final ModeProperty safeMode = new ModeProperty("safe-mode", 0, new String[]{"STUCK", "LEGIT"}, () -> this.tower.getValue() == 3 && this.safe.getValue());
     public final IntProperty safeStuckDelayTicksProperty = new IntProperty("safe-delay-ticks", 1, 1, 3, () -> this.tower.getValue() == 3 && this.safe.getValue() && this.safeMode.getValue() == 0);
@@ -646,12 +645,6 @@ public class Scaffold extends Module {
                 this.rotationTick--;
             }
             this.updateEagle();
-            if (hypixeltower.getValue() && mc.thePlayer.motionY <= 0.0 && Math.sqrt(mc.thePlayer.motionX * mc.thePlayer.motionX + mc.thePlayer.motionZ * mc.thePlayer.motionZ) <= 0.02D && mc.thePlayer.motionY >= -0.09 && !(Keyboard.isKeyDown(mc.gameSettings.keyBindForward.getKeyCode()) ||
-                    Keyboard.isKeyDown(mc.gameSettings.keyBindBack.getKeyCode()) ||
-                    Keyboard.isKeyDown(mc.gameSettings.keyBindLeft.getKeyCode()) ||
-                    Keyboard.isKeyDown(mc.gameSettings.keyBindRight.getKeyCode())) && Keyboard.isKeyDown(mc.gameSettings.keyBindJump.getKeyCode())) {
-                mc.thePlayer.motionY = -0.38;
-            }
             if (mc.thePlayer.onGround) {
                 if (this.stage > 0) {
                     this.stage--;
