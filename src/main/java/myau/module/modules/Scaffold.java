@@ -503,6 +503,7 @@ public class Scaffold extends Module {
         float targetYaw;
         float targetPitch;
         float speed;
+        boolean goingForward = false;
 
         if (this.snapDelayPlacement.getValue() && target != null) {
             if (this.snapPendingTarget == null || !this.snapPendingTarget.blockPos().equals(target.blockPos())) {
@@ -551,11 +552,19 @@ public class Scaffold extends Module {
             speed = this.snapForwardSpeed.getValue();
             this.snapLastYaw = Float.NaN;
             this.snapPendingTarget = null;
-            this.snapRotating = false;
+            goingForward = true;
+            // 不在此處設 snapRotating = false；等 step 後依是否對齊再決定
         }
 
         float[] next = this.stepRotation(event.getYaw(), event.getPitch(), targetYaw, targetPitch, speed, speed);
         this.applySnapRotation(event, next[0], next[1]);
+
+        // 轉往 forward 途中若尚未對齊，仍視為 snap（keep-y / jump-fix 繼續擋跳）
+        if (goingForward) {
+            float yawDiff = Math.abs(MathHelper.wrapAngleTo180_float(next[0] - targetYaw));
+            float pitchDiff = Math.abs(next[1] - targetPitch);
+            this.snapRotating = yawDiff > 1.0F || pitchDiff > 1.0F;
+        }
 
         SnapTarget placeTarget = this.snapDelayPlacement.getValue() && this.snapDelayCounter == 0
                 ? this.snapPendingTarget
@@ -569,7 +578,6 @@ public class Scaffold extends Module {
         this.snapPlaceDelayCounter = this.snapPlaceDelay.getValue();
         this.snapPendingTarget = null;
     }
-    // ========== end Snap helpers ==========
 
     private float getCurrentYaw() {
         return MoveUtil.adjustYaw(
