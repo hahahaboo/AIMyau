@@ -132,7 +132,7 @@ public class Scaffold extends Module {
     private int eagleBlocksPlaced = 0;
 
     private boolean shouldStopSprint() {
-        if (this.isTowering()) {
+        if (this.isTowering() || this.isTellying()) {
             return false;
         } else {
             boolean stage = this.keepY.getValue() == 1 || this.keepY.getValue() == 2 || this.keepY.getValue() == 4;
@@ -591,13 +591,11 @@ public class Scaffold extends Module {
     }
 
     private boolean isTowering() {
-        if (mc.thePlayer.onGround && MoveUtil.isForwardPressed() && !PlayerUtil.isAirAbove()) {
-            boolean keepY = this.keepY.getValue() == 3 || this.keepY.getValue() == 4;
-            boolean tower = this.tower.getValue() == 3;
-            return keepY && this.stage > 0 || tower && mc.gameSettings.keyBindJump.isKeyDown();
-        } else {
-            return false;
-        }
+        return mc.thePlayer.onGround && MoveUtil.isForwardPressed() && !PlayerUtil.isAirAbove() && this.tower.getValue() == 3 && mc.gameSettings.keyBindJump.isKeyDown();
+    }
+    
+    private boolean isTellying() {
+        return mc.thePlayer.onGround && MoveUtil.isForwardPressed() && !PlayerUtil.isAirAbove() && (this.keepY.getValue() == 3 || this.keepY.getValue() == 4) && this.stage > 0;
     }
 
     public Scaffold() {
@@ -825,7 +823,7 @@ public class Scaffold extends Module {
                             this.rotationTick = Math.max(this.rotationTick, 1);
                         }
                     }
-                    if (this.isTowering()) {
+                    if (this.isTowering() || this.isTellying()) {
                         float yawDelta = MathHelper.wrapAngleTo180_float(mc.thePlayer.rotationYaw - event.getYaw());
                         targetYaw = RotationUtil.quantizeAngle(event.getYaw() + yawDelta * RandomUtil.nextFloat(0.98F, 0.99F));
                         targetPitch = RotationUtil.quantizeAngle(RandomUtil.nextFloat(30.0F, 80.0F));
