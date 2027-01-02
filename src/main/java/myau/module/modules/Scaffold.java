@@ -802,7 +802,6 @@ public class Scaffold extends Module {
                         this.canRotate = true;
                     }
                 }
-                boolean towerRotating = this.towering || this.isTowering();
                 boolean snapCanPlace = true;
                 boolean snapAlreadyLooking = false;
                 if (this.canRotate && MoveUtil.isForwardPressed() && Math.abs(MathHelper.wrapAngleTo180_float(yawDiffTo180 - this.yaw)) < 90.0F) {
@@ -826,7 +825,7 @@ public class Scaffold extends Module {
                             this.rotationTick = Math.max(this.rotationTick, 1);
                         }
                     }
-                    if (towerRotating && this.isTowering()) {
+                    if (this.isTowering()) {
                         float yawDelta = MathHelper.wrapAngleTo180_float(mc.thePlayer.rotationYaw - event.getYaw());
                         targetYaw = RotationUtil.quantizeAngle(event.getYaw() + yawDelta * RandomUtil.nextFloat(0.98F, 0.99F));
                         targetPitch = RotationUtil.quantizeAngle(RandomUtil.nextFloat(30.0F, 80.0F));
