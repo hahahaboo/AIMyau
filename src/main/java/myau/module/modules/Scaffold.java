@@ -132,7 +132,7 @@ public class Scaffold extends Module {
     private int eagleBlocksPlaced = 0;
 
     private boolean shouldStopSprint() {
-        if (this.isTowering()) {
+        if (this.isTowering() || this.isTellying()) {
             return false;
         } else {
             boolean stage = this.keepY.getValue() == 1 || this.keepY.getValue() == 2 || this.keepY.getValue() == 4;
@@ -503,6 +503,7 @@ public class Scaffold extends Module {
         float targetYaw;
         float targetPitch;
         float speed;
+        boolean goingForward = false;
 
         if (this.snapDelayPlacement.getValue() && target != null) {
             if (this.snapPendingTarget == null || !this.snapPendingTarget.blockPos().equals(target.blockPos())) {
@@ -551,11 +552,19 @@ public class Scaffold extends Module {
             speed = this.snapForwardSpeed.getValue();
             this.snapLastYaw = Float.NaN;
             this.snapPendingTarget = null;
-            this.snapRotating = false;
+            goingForward = true;
+            // 不在此處設 snapRotating = false；等 step 後依是否對齊再決定
         }
 
         float[] next = this.stepRotation(event.getYaw(), event.getPitch(), targetYaw, targetPitch, speed, speed);
         this.applySnapRotation(event, next[0], next[1]);
+
+        // 轉往 forward 途中若尚未對齊，仍視為 snap（keep-y / jump-fix 繼續擋跳）
+        if (goingForward) {
+            float yawDiff = Math.abs(MathHelper.wrapAngleTo180_float(next[0] - targetYaw));
+            float pitchDiff = Math.abs(next[1] - targetPitch);
+            this.snapRotating = yawDiff > 1.0F || pitchDiff > 1.0F;
+        }
 
         SnapTarget placeTarget = this.snapDelayPlacement.getValue() && this.snapDelayCounter == 0
                 ? this.snapPendingTarget
@@ -569,7 +578,6 @@ public class Scaffold extends Module {
         this.snapPlaceDelayCounter = this.snapPlaceDelay.getValue();
         this.snapPendingTarget = null;
     }
-    // ========== end Snap helpers ==========
 
     private float getCurrentYaw() {
         return MoveUtil.adjustYaw(
@@ -583,13 +591,11 @@ public class Scaffold extends Module {
     }
 
     private boolean isTowering() {
-        if (mc.thePlayer.onGround && MoveUtil.isForwardPressed() && !PlayerUtil.isAirAbove()) {
-            boolean keepY = this.keepY.getValue() == 3 || this.keepY.getValue() == 4;
-            boolean tower = this.tower.getValue() == 3;
-            return keepY && this.stage > 0 || tower && mc.gameSettings.keyBindJump.isKeyDown();
-        } else {
-            return false;
-        }
+        return mc.thePlayer.onGround && MoveUtil.isForwardPressed() && !PlayerUtil.isAirAbove() && this.tower.getValue() == 3 && mc.gameSettings.keyBindJump.isKeyDown();
+    }
+    
+    private boolean isTellying() {
+        return mc.thePlayer.onGround && MoveUtil.isForwardPressed() && !PlayerUtil.isAirAbove() && (this.keepY.getValue() == 3 || this.keepY.getValue() == 4) && this.stage > 0;
     }
 
     public Scaffold() {
@@ -794,7 +800,6 @@ public class Scaffold extends Module {
                         this.canRotate = true;
                     }
                 }
-                boolean towerRotating = this.towering || this.isTowering();
                 boolean snapCanPlace = true;
                 boolean snapAlreadyLooking = false;
                 if (this.canRotate && MoveUtil.isForwardPressed() && Math.abs(MathHelper.wrapAngleTo180_float(yawDiffTo180 - this.yaw)) < 90.0F) {
@@ -818,7 +823,7 @@ public class Scaffold extends Module {
                             this.rotationTick = Math.max(this.rotationTick, 1);
                         }
                     }
-                    if (towerRotating && this.isTowering()) {
+                    if (this.isTowering() || this.isTellying()) {
                         float yawDelta = MathHelper.wrapAngleTo180_float(mc.thePlayer.rotationYaw - event.getYaw());
                         targetYaw = RotationUtil.quantizeAngle(event.getYaw() + yawDelta * RandomUtil.nextFloat(0.98F, 0.99F));
                         targetPitch = RotationUtil.quantizeAngle(RandomUtil.nextFloat(30.0F, 80.0F));
